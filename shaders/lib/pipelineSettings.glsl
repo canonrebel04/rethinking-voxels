@@ -12,6 +12,8 @@ const int colortex7Format = RGBA16F;		//*cloud map on gbuffers* & temporal filte
 #endif
 const int colortex8Format = RGBA16F; // normal and depth data in prepare
 const int colortex9Format = R32UI; // integer depth for sorting
+const int colortex10Format = RGBA16F; // half-res raytraced lighting + 1-bounce GI
+const int colortex11Format = RGBA8; // temporal prev normal & history count
 const int shadowcolor0Format = RGBA16;
 const int shadowcolor1Format = RGBA16;
 const int colortex12Format = RGBA16F;		//previous frame lighting
@@ -30,6 +32,8 @@ const bool colortex7Clear = false;
 #endif
 // temporal voxel data such as flood fill
 
+const bool colortex10Clear = false;
+const bool colortex11Clear = false;
 const bool colortex12Clear = false;
 
 const int noiseTextureResolution = 128;

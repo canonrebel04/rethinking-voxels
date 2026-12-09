@@ -20,7 +20,7 @@
     #define BLOCKLIGHT_STEEPNESS 2.0 //[1.0 1.3 1.5 1.7 2.0]
     #define BLOCKLIGHT_SHAFT_STRENGTH 0.1 //[0.01 0.02 0.03 0.05 0.07 0.1 0.15 0.2 0.25 0.3 0.4 0.5 0.7 1.0 1.2 1.5 2 2.5 3]
     #define VOLUMETRIC_BLOCKLIGHT
-    #ifdef VOLUMETRIC_BLOCKLIGHT
+    #if defined VOLUMETRIC_BLOCKLIGHT || GI_STRENGTH > 0
         #define IRRADIANCECACHE
     #endif
   //#define CORRECT_CUBOID_OFFSETS
@@ -68,7 +68,7 @@
 
     #define REALTIME_SHADOWS
     #define SHADOW_QUALITY 2 //[1 2 3 4 5]
-    const float shadowDistance = 192.0; //[64.0 80.0 96.0 112.0 128.0 160.0 192.0 224.0 256.0 320.0 384.0 512.0 768.0 1024.0]
+    const float shadowDistance = 128.0; //[64.0 80.0 96.0 112.0 128.0 160.0 192.0 224.0 256.0 320.0 384.0 512.0 768.0 1024.0]
     //#define ENTITY_SHADOWS
     #define SSAO 2 //[0 2 1]
     #define WATER_QUALITY 2 //[1 2 3]
@@ -248,7 +248,7 @@
     #define BLOOM_FOG
 
     #define TAA
-  //#define DENOISING
+    #define DENOISING
 
     #define GLOWING_ENTITY_FIX
     #define FLICKERING_FIX

@@ -112,41 +112,43 @@ float GetLinearDepth(float depth) {
 }
 
 #if SSAO > 0
-    vec2 OffsetDist(float x, int s) {
-        float n = fract(x * 1.414) * 3.1415;
-        return pow2(vec2(cos(n), sin(n)) * x / s);
-    }
+    const mat2 ssaoGoldenRot = mat2(-0.73736888, -0.67549029, 0.67549029, -0.73736888);
 
     float DoAmbientOcclusion(float z0, float linearZ0, float dither) {
 		if (z0 < 0.56) return 1.0;
         float ao = 0.0;
-        int samples = 12;
+        #ifdef TAA
+            const int samples = 8;
+        #else
+            const int samples = 12;
+        #endif
         
-        float sampleDepth = 0.0, angle = 0.0, dist = 0.0;
         float fovScale = gbufferProjection[1][1] / 1.37;
         float distScale = max(farMinusNear * linearZ0 + near, 3.0);
         vec2 scale = vec2(0.4 / aspectRatio, 0.5) * fovScale / distScale;
 
+        float angle0 = dither * 6.28318530718;
+        vec2 dir = vec2(cos(angle0), sin(angle0));
+        float invSamples = 1.0 / float(samples);
+
         for (int i = 1; i <= samples; i++) {
-            vec2 offset = OffsetDist(i + dither, samples) * scale;
-            if (i % 2 == 0) offset.y = -offset.y;
+            dir = ssaoGoldenRot * dir;
+            float r = (float(i) - 0.5 + dither * 0.5) * invSamples;
+            vec2 offset = dir * (r * r) * scale;
 
-            vec2 coord1 = texCoord + offset;
-            vec2 coord2 = texCoord - offset;
+            float sampleDepth1 = GetLinearDepth(texture2D(depthtex0, texCoord + offset).r);
+            float aosample1 = farMinusNear * (linearZ0 - sampleDepth1) * 2.0;
+            float angle = clamp(0.5 - aosample1, 0.0, 1.0);
+            float dist  = clamp(0.5 * aosample1 - 1.0, 0.0, 1.0);
 
-            sampleDepth = GetLinearDepth(texture2D(depthtex0, coord1).r);
-            float aosample = farMinusNear * (linearZ0 - sampleDepth) * 2.0;
-            angle = clamp(0.5 - aosample, 0.0, 1.0);
-            dist = clamp(0.5 * aosample - 1.0, 0.0, 1.0);
-
-            sampleDepth = GetLinearDepth(texture2D(depthtex0, coord2).r);
-            aosample = farMinusNear * (linearZ0 - sampleDepth) * 2.0;
-            angle += clamp(0.5 - aosample, 0.0, 1.0);
-            dist += clamp(0.5 * aosample - 1.0, 0.0, 1.0);
+            float sampleDepth2 = GetLinearDepth(texture2D(depthtex0, texCoord - offset).r);
+            float aosample2 = farMinusNear * (linearZ0 - sampleDepth2) * 2.0;
+            angle += clamp(0.5 - aosample2, 0.0, 1.0);
+            dist  += clamp(0.5 * aosample2 - 1.0, 0.0, 1.0);
             
             ao += clamp(angle + dist, 0.0, 1.0);
         }
-        ao /= samples;
+        ao *= invSamples;
         
 		#if SSAO == 2
         	return pow(ao, 0.8);

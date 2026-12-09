@@ -4,6 +4,9 @@
 #if defined END && defined DEFERRED1
     #include "/lib/atmospherics/enderBeams.glsl"
 #endif
+#ifdef IRRADIANCECACHE
+    #include "/lib/vx/SSBOs.glsl"
+#endif
 
 vec3 nvec3(vec4 pos) {
     return pos.xyz/pos.w;
@@ -37,17 +40,19 @@ vec4 GetReflection(vec3 normalM, vec3 viewPos, vec3 nViewPos, vec3 playerPos, fl
     vec3 viewPosRT = viewPos + vector;
     vec3 tvector = vector;
 
-    for(int i = 0; i < 30; i++) {
+    float hitDepth = 1.0;
+    float nearTimesFar = near * far;
+    float farMinusNearR = far - near;
+    for (int i = 0; i < 30; i++) {
+        if (viewPosRT.z > -near) break;
         refPos = nvec3(gbufferProjection * vec4(viewPosRT, 1.0)) * 0.5 + 0.5;
-        if (abs(refPos.x - 0.5) > rEdge.x || abs(refPos.y - 0.5) > rEdge.y) break;
+        if (abs(refPos.x - 0.5) > rEdge.x || abs(refPos.y - 0.5) > rEdge.y || refPos.z >= 1.0) break;
 
-        rfragpos = vec3(refPos.xy, texture2D(depthtex, refPos.xy).r);
-        rfragpos = nvec3(gbufferProjectionInverse * vec4(rfragpos * 2.0 - 1.0, 1.0));
-        dist = length(start - rfragpos);
+        hitDepth = texture2D(depthtex, refPos.xy).r;
+        float sampleViewZ = -nearTimesFar / (far - hitDepth * farMinusNearR);
+        float zDiff = sampleViewZ - viewPosRT.z;
 
-        float err = length(viewPosRT - rfragpos);
-        
-		if (err < length(vector) * 3.0) {
+        if (zDiff > 0.0 && zDiff < max(abs(vector.z) * 3.0, 0.15)) {
             sr++;
             if (sr >= 6) break;
             tvector -= vector;
@@ -63,7 +68,9 @@ vec4 GetReflection(vec3 normalM, vec3 viewPos, vec3 nViewPos, vec3 playerPos, fl
     float border = clamp(1.0 - pow(max(cdist.x, cdist.y), 50.0), 0.0, 1.0);
 
     vec4 reflection = vec4(0.0);
-    if (refPos.z < 0.99997) {
+    if (refPos.z < 0.99997 && hitDepth < 0.99997) {
+        rfragpos = nvec3(gbufferProjectionInverse * vec4(vec3(refPos.xy, hitDepth) * 2.0 - 1.0, 1.0));
+        dist = length(start - rfragpos);
         reflection.a = border;
 
         float lViewPosRT = length(rfragpos);
@@ -135,6 +142,17 @@ vec4 GetReflection(vec3 normalM, vec3 viewPos, vec3 nViewPos, vec3 playerPos, fl
             #endif
         #else
             vec3 skyReflection = vec3(0.0);
+        #endif
+
+        #ifdef IRRADIANCECACHE
+            // Indoor colored blocklight reflection fallback when SSR misses off-screen
+            vec3 vxRefPos = playerPos + 8.0 * fract(0.125 * cameraPosition);
+            vec3 halfGrid = vec3(pointerGridSize) * (POINTER_VOLUME_RES * 0.5);
+            if (all(lessThan(abs(vxRefPos), halfGrid - 0.5))) {
+                vec3 reflectWorldDir = normalize(mat3(gbufferModelViewInverse) * nViewPosR);
+                vec3 indoorIrr = readIrradianceCache(vxRefPos + 0.25 * reflectWorldDir, reflectWorldDir);
+                skyReflection += indoorIrr * (1.0 - skyLightFactor * 0.65) * 0.65;
+            }
         #endif
 
         reflection.rgb = mix(skyReflection, reflection.rgb, reflection.a);

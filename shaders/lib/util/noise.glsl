@@ -13,4 +13,31 @@
 		p3 += dot(p3, p3.yxz+33.33);
 		return fract((p3.xxy + p3.yxx)*p3.zyx);
 	}
+
+	// Interleaved Gradient Noise (Jimenez) for low-discrepancy spatial dithering
+	float vxIGN(vec2 p) {
+		return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
+	}
+
+	// R2 & R3 low-discrepancy quasirandom sequences (Martin Roberts)
+	vec2 r2Seq(int n) {
+		return fract(float(n & 16383) * vec2(0.7548776662466927, 0.5698402909980532));
+	}
+
+	vec3 r3Seq(int n) {
+		return fract(float(n & 16383) * vec3(0.8191725133961645, 0.6710436067037893, 0.5497004779019703));
+	}
+
+	// Cosine-weighted hemisphere sampling around a unit normal (Duff et al. ONB)
+	vec3 sampleCosineHemisphere(vec3 n, vec2 u) {
+		float phi = 6.28318530718 * u.x;
+		float cosTheta = sqrt(max(1.0 - u.y, 0.0));
+		float sinTheta = sqrt(max(u.y, 0.0));
+		float s = n.z >= 0.0 ? 1.0 : -1.0;
+		float a = -1.0 / (s + n.z);
+		float b = n.x * n.y * a;
+		vec3 t = vec3(1.0 + s * n.x * n.x * a, s * b, -s * n.x);
+		vec3 bt = vec3(b, s + n.y * n.y * a, -n.y);
+		return normalize(t * (cos(phi) * sinTheta) + bt * (sin(phi) * sinTheta) + n * cosTheta);
+	}
 #endif

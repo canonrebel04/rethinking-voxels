@@ -60,6 +60,9 @@ vec4 GetVolumetricClouds(float cloudAltitude, float distanceThreshold, inout flo
           minPlaneDistance = max(minPlaneDistance, 0.0);
     float maxPlaneDistance = max(lowerPlaneDistance, higherPlaneDistance);
     if (maxPlaneDistance < 0.0) return vec4(0.0);
+    float maxHorizonDist = distanceThreshold / max(length(nPlayerPos.xz), 0.0001);
+    maxPlaneDistance = min(maxPlaneDistance, maxHorizonDist);
+    if (maxPlaneDistance <= minPlaneDistance) return vec4(0.0);
     float planeDistanceDif = maxPlaneDistance - minPlaneDistance;
 
     #if CLOUD_HIGH_QUALITY == 1
@@ -83,7 +86,7 @@ vec4 GetVolumetricClouds(float cloudAltitude, float distanceThreshold, inout flo
         float cloudMult = 1.0;
         if (lTracePosXZ > distanceThreshold) break;
         if (lTracePos > lViewPosM) {
-            if (skyFade < 0.7) continue;
+            if (skyFade < 0.7) break;
             else cloudMult = skyMult0;
         }
 

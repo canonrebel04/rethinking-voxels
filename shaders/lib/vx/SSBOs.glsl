@@ -99,19 +99,24 @@ layout(std430, binding = 3) WRITE_TO_SSBOS buffer misc {
 };
 
 // 3D pointer storage
+// Slots:
+//   0: ACCURATE_RT triangle count per 2x2x2 cell
+//   1: ACCURATE_RT triangle strip start offset
+//   2: ACCURATE_RT packed cell AABB bounds
+//   3: Level-1 (2x2x2) voxel occupancy 8-bit mask (!ACCURATE_RT)
+//   4: Light count per 8x8x8 cell (16x8x16)
+//   5: Light strip start offset per 8x8x8 cell
+//   6: Level-2 (4x4x4) coarse voxel occupancy 8-bit mask (!ACCURATE_RT, 32x16x32)
 layout(r32i) uniform WRITE_TO_SSBOS iimage3D pointerVolumeI;
 int readVolumePointer(ivec3 coords, int index) {
-	return imageLoad(pointerVolumeI, ivec3(coords.x, 8 * coords.y + index, coords.z)).x;
-	//return pointerVolume[index][coords.x][coords.y][coords.z];
+	return imageLoad(pointerVolumeI, ivec3(coords.x, (coords.y << 3) | index, coords.z)).x;
 }
 #ifndef READONLY
 	void writeVolumePointer(ivec3 coords, int index, int data) {
-		imageStore(pointerVolumeI, ivec3(coords.x, 8 * coords.y + index, coords.z), ivec4(data));
-		//pointerVolume[index][coords.x][coords.y][coords.z] = data;
+		imageStore(pointerVolumeI, ivec3(coords.x, (coords.y << 3) | index, coords.z), ivec4(data));
 	}
 	int incrementVolumePointer(ivec3 coords, int index) {
-		return imageAtomicAdd(pointerVolumeI, ivec3(coords.x, 8 * coords.y + index, coords.z), 1);
-		//return atomicAdd(pointerVolume[index][coords.x][coords.y][coords.z], 1);
+		return imageAtomicAdd(pointerVolumeI, ivec3(coords.x, (coords.y << 3) | index, coords.z), 1);
 	}
 #endif
 
@@ -119,31 +124,25 @@ int readVolumePointer(ivec3 coords, int index) {
 layout(r32i) uniform WRITE_TO_SSBOS iimage2D pointerStripI;
 
 int readTriPointer(int index) {
-	return imageLoad(pointerStripI, ivec2(index % 2048, index / 2048)).x;
-	//return pointerStrip[index];
+	return imageLoad(pointerStripI, ivec2(index & 2047, index >> 11)).x;
 }
 #ifndef READONLY
 	void writeTriPointer(int index, int data) {
-		imageStore(pointerStripI, ivec2(index % 2048, index / 2048), ivec4(data));
-		//pointerStrip[index] = data;
+		imageStore(pointerStripI, ivec2(index & 2047, index >> 11), ivec4(data));
 	}
 	int incrementTriPointer(int index) {
-		return imageAtomicAdd(pointerStripI, ivec2(index % 2048, index / 2048), 1);
-		//return atomicAdd(pointerStrip[index], 1);
+		return imageAtomicAdd(pointerStripI, ivec2(index & 2047, index >> 11), 1);
 	}
 #endif
 int readLightPointer(int index) {
-	return imageLoad(pointerStripI, ivec2(index % 2048, index / 2048 + 1024)).x;
-	//return pointerStrip[index + 1048576];
+	return imageLoad(pointerStripI, ivec2(index & 2047, (index >> 11) + 1024)).x;
 }
 #ifndef READONLY
 	void writeLightPointer(int index, int data) {
-		imageStore(pointerStripI, ivec2(index % 2048, index / 2048 + 1024), ivec4(data));
-		//pointerStrip[index + 1048576] = data;
+		imageStore(pointerStripI, ivec2(index & 2047, (index >> 11) + 1024), ivec4(data));
 	}
 	int incrementLightPointer(int index) {
-		return imageAtomicAdd(pointerStripI, ivec2(index % 2048, index / 2048 + 1024), 1);
-		//return atomicAdd(pointerStrip[index + 1048576], 1);
+		return imageAtomicAdd(pointerStripI, ivec2(index & 2047, (index >> 11) + 1024), 1);
 	}
 #endif
 #endif

@@ -99,34 +99,39 @@ vec4 GetVolumetricLight(inout vec3 color, inout float vlFactor, vec3 translucent
 		float maxCurrentDist = min(depth1, far);
 	#endif
 
+	// Hoist all 4x4 matrix multiplies out of the raymarch loop: ray is linear in view, player, and ortho shadow space
+	vec3 viewRayUnit = nViewPos / max(-nViewPos.z, 0.0001);
+	vec3 playerOrigin = gbufferModelViewInverse[3].xyz;
+	vec3 playerRayDir = mat3(gbufferModelViewInverse) * viewRayUnit;
+	#ifdef REALTIME_SHADOWS
+		vec4 shadowOrigin4 = shadowProjection * (shadowModelView * vec4(playerOrigin, 1.0));
+		float invShadowW = 1.0 / shadowOrigin4.w;
+		vec3 shadowOrigin = shadowOrigin4.xyz * invShadowW;
+		vec3 shadowRayDir = (shadowProjection * (shadowModelView * vec4(playerRayDir, 0.0))).xyz * invShadowW;
+	#endif
+
 	for (int i = 0; i < sampleCount; i++) {
 		float currentDist = (i + dither) * distMult + addition;
 
 		if (currentDist > maxCurrentDist) break;
 
-		vec4 viewPos = gbufferProjectionInverse * (vec4(texCoord, GetDistX(currentDist), 1.0) * 2.0 - 1.0);
-		viewPos /= viewPos.w;
-		vec4 wpos = gbufferModelViewInverse * viewPos;
-		vec3 playerPos = wpos.xyz / wpos.w;
+		vec3 playerPos = playerOrigin + currentDist * playerRayDir;
 		#ifdef END
 			vec4 enderBeamSample = vec4(DrawEnderBeams(VdotU, playerPos), 1.0);
 			enderBeamSample /= sampleCount;
 		#endif
 		
 		#ifdef VOLUMETRIC_BLOCKLIGHT
-			float blSampleMult = 1.0 / sampleCount;
+			float blSampleMult = smoothstep(0.4, 2.2, currentDist) / float(sampleCount);
 		#endif
 
 		float shadowSample = 1.0;
 		vec3 vlSample = vec3(1.0);
 		#ifdef REALTIME_SHADOWS
-			wpos = shadowModelView * wpos;
-			wpos = shadowProjection * wpos;
-			wpos /= wpos.w;
-			float distb = sqrt(wpos.x * wpos.x + wpos.y * wpos.y);
+			vec3 wpos = shadowOrigin + currentDist * shadowRayDir;
+			float distb = length(wpos.xy);
 			float distortFactor = 1.0 - shadowMapBias + distb * shadowMapBias;
-			vec4 shadowPosition = DistortShadow(wpos,distortFactor);
-			//shadowPosition.z += 0.0001;
+			vec3 shadowPosition = vec3(wpos.xy / distortFactor, wpos.z * 0.2) * 0.5 + 0.5;
 		#endif
 		#ifdef OVERWORLD
 			float percentComplete = currentDist / maxDist;
@@ -147,9 +152,10 @@ vec4 GetVolumetricLight(inout vec3 color, inout float vlFactor, vec3 translucent
 			}
 		#endif
 		#ifdef REALTIME_SHADOWS
-			if (length(shadowPosition.xy * 2.0 - 1.0) < 1.0) {
+			vec2 spNDC = shadowPosition.xy * 2.0 - 1.0;
+			if (dot(spNDC, spNDC) < 1.0) {
 				shadowSample = texture2D(shadowtex0, shadowPosition.xy).x;
-				shadowSample = clamp((shadowSample-shadowPosition.z)*65536.0,0.0,1.0);
+				shadowSample = clamp((shadowSample - shadowPosition.z) * 65536.0, 0.0, 1.0);
 				vlSample = vec3(shadowSample);
 
 				if (shadowSample == 0.0) {

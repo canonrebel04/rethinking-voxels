@@ -10,7 +10,6 @@ layout(local_size_x = 3, local_size_y = 3, local_size_z = 3) in;
 #include "/lib/vx/SSBOs.glsl"
 #include "/lib/vx/raytrace.glsl"
 
-uniform sampler2D colortex15;
 uniform int frameCounter;
 uniform float frameTime;
 uniform vec3 cameraPosition;
@@ -43,6 +42,7 @@ void main() {
 	ivec3 pgc0 = iGlobalInvocationID / int(POINTER_VOLUME_RES + 0.5) >> 2;
 	ivec3 pgc = thisCoord / int(POINTER_VOLUME_RES + 0.5) >> 2;
 	int lightCount0 = min(64, readVolumePointer(pgc0, 4));
+	if (lightCount0 <= 0) return;
 	int lightStripLoc0 = readVolumePointer(pgc0, 5) + 1;
 	int lightNum0 = frameCounter % lightCount0;
 	int lightPointer = readLightPointer(lightStripLoc0 + lightNum0);
@@ -56,7 +56,7 @@ void main() {
 		lightNum++);
 
 	uvec4 occlusionData = readOcclusionVolume(oldCacheCoord);
-	if ((occlusionData[lightNum/32] >> (lightNum%32)) % 2 == 1 && lightNum < lightCount)
+	if (lightNum < lightCount && ((occlusionData[lightNum >> 5] >> (lightNum & 31)) & 1u) == 1u)
 		atomicAdd(visibility, 1);
 	barrier();
 	groupMemoryBarrier();

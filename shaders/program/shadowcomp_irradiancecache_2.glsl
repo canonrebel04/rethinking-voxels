@@ -10,7 +10,7 @@ layout(local_size_x = 8, local_size_y = 8, local_size_z = 8) in;
 #include "/lib/vx/SSBOs.glsl"
 #include "/lib/vx/raytrace.glsl"
 
-uniform sampler2D colortex15;
+uniform sampler2D blockAtlas;
 uniform int frameCounter;
 uniform float frameTime;
 uniform vec3 cameraPosition;
@@ -26,16 +26,13 @@ vec4 hash44(vec4 p) {
 bool getOcclusion(int lightPointer, vec3 pos0) {
 	light_t thisLight = lights[lightPointer];
 	vec3 dir = thisLight.pos - pos0;
-	float lightBrightness = thisLight.brightnessMat >> 16;
-	float brightness = 0.0625 * lightBrightness * pow(max(0, 1 - length(dir) / lightBrightness), 2);
-	if (brightness < 0.01) return false;
-	#ifdef ACCURATE_RT
-		ray_hit_t rayHit = betterRayTrace(pos0, dir, colortex15);
-	#else
-		ray_hit_t rayHit = raytrace(pos0, dir, colortex15);
-	#endif
-	vec3 dist = abs(rayHit.pos - thisLight.pos) / (max(thisLight.size, vec3(0.5)) + 0.05);
-	return all(lessThan(dist, vec3(1.0)));
+	float dist = length(dir);
+	float lightBrightness = float(thisLight.brightnessMat >> 16);
+	if (dist >= lightBrightness) return false;
+	float falloff = 1.0 - dist / lightBrightness;
+	if (0.0625 * lightBrightness * falloff * falloff < 0.01) return false;
+	vec3 trans = raytraceShadow(pos0, dir, thisLight.pos, thisLight.size, blockAtlas);
+	return max(max(trans.r, trans.g), trans.b) > 0.1;
 }
 
 void main() {
@@ -61,20 +58,27 @@ void main() {
 
 	ivec3 pgc = iGlobalInvocationID / int(POINTER_VOLUME_RES + 0.5) >> 2;
 	int lightStripLoc = readVolumePointer(pgc, 5) + 1;
-	int lightCount = readVolumePointer(pgc, 4);
+	int lightCount = min(64, readVolumePointer(pgc, 4));
+	if (lightCount <= 0) {
+		if (camOffset != ivec3(0)) {
+			writeOcclusionVolume(iGlobalInvocationID, uvec4(0u));
+		}
+		return;
+	}
 	int lightNum = frameCounter % lightCount;
 	uvec4 referenceData = readOcclusionVolume(referenceCoord);
 	uvec4 occlusionData = readOcclusionVolume(oldCacheCoord);
-	if (referenceData[2] == 0) {
-		if ((referenceData[lightNum/32] >> (lightNum%32)) % 2 == 0)
-			occlusionData[lightNum/32] &= 0xffffffffu - (1u<<(lightNum%32));
+	uint bitMask = 1u << (lightNum & 31);
+	if (referenceData[2] == 0u) {
+		if (((referenceData[lightNum >> 5] >> (lightNum & 31)) & 1u) == 0u)
+			occlusionData[lightNum >> 5] &= ~bitMask;
 		else
-			occlusionData[lightNum/32] |= 1u<<(lightNum%32);
+			occlusionData[lightNum >> 5] |= bitMask;
 	} else {
 		if (getOcclusion(readLightPointer(lightStripLoc + lightNum), pos)) {
-			occlusionData[lightNum/32] |= 1u<<(lightNum%32);
+			occlusionData[lightNum >> 5] |= bitMask;
 		} else {
-			occlusionData[lightNum/32] &= 0xffffffffu - (1u<<(lightNum%32));
+			occlusionData[lightNum >> 5] &= ~bitMask;
 		}
 	}
 	writeOcclusionVolume(iGlobalInvocationID, occlusionData);

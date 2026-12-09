@@ -75,8 +75,8 @@ uniform sampler2D depthtex1;
 	uniform vec3 skyColor;
 	uniform vec3 previousCameraPosition;
 
-	uniform sampler2D colortex15;
-	#define ATLASTEX colortex15
+	uniform sampler2D blockAtlas;
+	#define ATLASTEX blockAtlas
 	uniform sampler2D colortex3;
 	uniform sampler2D shadowtex0;
 	uniform sampler2DShadow shadowtex1;

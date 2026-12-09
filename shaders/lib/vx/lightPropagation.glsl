@@ -3,9 +3,9 @@ int propagates(vxData blockData, inout vec3 colMult) {
 	vec4 texCol = vec4(1);
 	if (blockData.alphatest) {
 		vec4 texCol0[3] = vec4[3](
-			texture2DLod(colortex15, blockData.texcoord, 0),
-			texture2DLod(colortex15, blockData.texcoord, 1),
-			texture2DLod(colortex15, blockData.texcoord, 3)
+			texture2DLod(blockAtlas, blockData.texcoord, 0),
+			texture2DLod(blockAtlas, blockData.texcoord, 1),
+			texture2DLod(blockAtlas, blockData.texcoord, 3)
 		);
 		for (int i = 0; i < 3; i++) if (texCol0[i].a < texCol.a) texCol = texCol0[i];
 	}

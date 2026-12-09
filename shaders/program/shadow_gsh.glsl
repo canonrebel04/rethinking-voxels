@@ -43,62 +43,63 @@ vec2[9] offsets = vec2[9](
 
 void main() {
 	vec3 avgPos = 0.5 * (max(max(posV[0], posV[1]), posV[2]) + min(min(posV[0], posV[1]), posV[2]));
-	vec3 cnormal = cross(posV[0] - posV[1], posV[0] - posV[2]);
-	float area = length(cnormal);
-	cnormal /= max(area, 0.000000001);
 	avgPos += 8.0 * fract(0.125 * cameraPosition);
-	vec3 avgPos0 = avgPos;
-	avgPos += 0.01 * (
-	    blockCenterOffsetV[0]
-	  + blockCenterOffsetV[1]
-	  + blockCenterOffsetV[2]
-	);
-	bool tracemat = true;
-	int mat0 = matV[0];
 
-	bool doCuboidTexCoordCorrection = (mat0 / 10000 == 3);
-	float zpos = 0.5 - clamp(sqrt(area), 0, 1) - 0.02 * fract(avgPos.y - 0.01 * cnormal.x) - 0.01 * fract(avgPos.x - 0.01 * cnormal.y) - 0.015 * fract(avgPos.z - 0.01 * cnormal.z) - 0.2 * cnormal.y;
-	vec2 coord;
-	adjustMat(mat0, cnormal, avgPos, area);
-	if (getVoxelise(mat0, cnormal, area, posV)) {
-		float normalOffset = getNormalOffset(mat0, area);
-		avgPos -= normalOffset;
-		if (doFullPosOffset(mat0)) avgPos0 -= normalOffset;
-		adjustZpos(zpos, mat0, avgPos, cnormal);
-	#ifdef ACCURATE_RT
-		}
-	#endif
+	// Fast reject triangles outside the 128x64x128 voxel volume (+2 block margin for offsets)
+	if (all(lessThan(abs(avgPos), vec3(66.0, 34.0, 66.0)))) {
+		vec3 cnormal = cross(posV[0] - posV[1], posV[0] - posV[2]);
+		float area = length(cnormal);
+		cnormal /= max(area, 0.000000001);
+		vec3 avgPos0 = avgPos;
+		avgPos += 0.01 * (
+			blockCenterOffsetV[0]
+		  + blockCenterOffsetV[1]
+		  + blockCenterOffsetV[2]
+		);
+		int mat0 = matV[0];
 
-	vec3 avgCenterOffset = 0.5 * (
-		min(min(
-			blockCenterOffsetV[0],
-			blockCenterOffsetV[1]),
-			blockCenterOffsetV[2]
-		) + 
-		max(max(
-			blockCenterOffsetV[0],
-			blockCenterOffsetV[1]),
-			blockCenterOffsetV[2]
-		)
-	);
-	vec3 originBlock0 = avgPos + pointerGridSize * POINTER_VOLUME_RES / 2.0 + avgCenterOffset;
-	vec3 pointerGridPos = originBlock0 / POINTER_VOLUME_RES;
-	if (all(greaterThan(pointerGridPos, vec3(0))) && all(lessThan(pointerGridPos, pointerGridSize))) {
-		ivec3 pointerGridCoords = ivec3(pointerGridPos);
-		ivec3 originBlock = ivec3(originBlock0);
-		int i0 = 0;
-		float minSkew = 1;
-		for (int i = 0; i < 3; i++) {
-			float thisSkew = abs(dot(
-				normalize(posV[(i+1)%3] - posV[i]),
-				normalize(posV[(i+2)%3] - posV[i])
-			));
-			if (thisSkew < minSkew) {
-				minSkew = thisSkew;
-				i0 = i;
-			}
-		}
+		bool doCuboidTexCoordCorrection = (mat0 / 10000 == 3);
+		float zpos = 0.5 - clamp(sqrt(area), 0.0, 1.0) - 0.02 * fract(avgPos.y - 0.01 * cnormal.x) - 0.01 * fract(avgPos.x - 0.01 * cnormal.y) - 0.015 * fract(avgPos.z - 0.01 * cnormal.z) - 0.2 * cnormal.y;
+		adjustMat(mat0, cnormal, avgPos, area);
+		if (getVoxelise(mat0, cnormal, area, posV)) {
+			float normalOffset = getNormalOffset(mat0, area);
+			avgPos -= normalOffset;
+			if (doFullPosOffset(mat0)) avgPos0 -= normalOffset;
+			adjustZpos(zpos, mat0, avgPos, cnormal);
 		#ifdef ACCURATE_RT
+			}
+		#endif
+
+		vec3 avgCenterOffset = 0.5 * (
+			min(min(
+				blockCenterOffsetV[0],
+				blockCenterOffsetV[1]),
+				blockCenterOffsetV[2]
+			) +
+			max(max(
+				blockCenterOffsetV[0],
+				blockCenterOffsetV[1]),
+				blockCenterOffsetV[2]
+			)
+		);
+		vec3 originBlock0 = avgPos + vec3(pointerGridSize) * (POINTER_VOLUME_RES * 0.5) + avgCenterOffset;
+		vec3 pointerGridPos = originBlock0 / POINTER_VOLUME_RES;
+		if (all(greaterThan(pointerGridPos, vec3(0.0))) && all(lessThan(pointerGridPos, vec3(pointerGridSize)))) {
+			ivec3 pointerGridCoords = ivec3(pointerGridPos);
+			ivec3 originBlock = ivec3(originBlock0);
+			#ifdef ACCURATE_RT
+				int i0 = 0;
+				float minSkew = 1.0;
+				for (int i = 0; i < 3; i++) {
+					float thisSkew = abs(dot(
+						normalize(posV[(i+1)%3] - posV[i]),
+						normalize(posV[(i+2)%3] - posV[i])
+					));
+					if (thisSkew < minSkew) {
+						minSkew = thisSkew;
+						i0 = i;
+					}
+				}
 			int faceNum = atomicAdd(numFaces, 1);
 			if (faceNum < MAX_TRIS) {
 				incrementVolumePointer(pointerGridCoords, 0);//atomicAdd(pointerVolume[0][pointerGridCoords.x][pointerGridCoords.y][pointerGridCoords.z], 1);
@@ -194,7 +195,6 @@ void main() {
 							float maxbrightness = avgbrightness;
 							for (int i = 0; i < 9; i++) {
 								lightcols0[i] = texture2D(gtexture, outTexCoord + offsets[i] * spriteSizeV[0] / atlasSize) * vec4(avgVertexCol, 1);
-dataToWrite = uvec4(0);
 								lightcols0[i].xyz *= lightcols0[i].w;
 								lightcols0[i].xyz += 0.00001;
 								float thisbrightness = max(lightcols0[i].x, max(lightcols0[i].y, lightcols0[i].z));
@@ -221,10 +221,9 @@ dataToWrite = uvec4(0);
 						(notrace ? 32 : 0) +
 						(connectSides ? 64 : 0) +
 						(entity ? 128 : 0);
-					uint lmCoord = uint(5.333 * clamp(lmCoordV[0] + lmCoordV[1] + lmCoordV[2], vec2(0), vec2(3)));
+					uint lmCoord = min(uint(5.333 * clamp(lmCoordV[0].y + lmCoordV[1].y + lmCoordV[2].y, 0.0, 3.0)), 15u);
 
-					uint spritelog = 0;
-					while (spriteSizeV[0] >> spritelog + 1 != 0 && spritelog < 15) spritelog++;
+					uint spritelog = uint(clamp(findMSB(max(spriteSizeV[0], 1)), 0, 15));
 
 					uvec2 midTexelCoord = uvec2(atlasSize * outTexCoord);
 					dataToWrite.x = mat0 + (lightlevel << 16);
@@ -255,16 +254,30 @@ dataToWrite = uvec4(0);
 	#ifndef ACCURATE_RT
 		}
 	#endif
-
-	for (int i = 0; i < 3; i++) {
-		gl_Position = gl_in[i].gl_Position;
-		mat = matV[i];
-		texCoord = texCoordV[i];
-		sunVec = sunVecV[i];
-		upVec = upVecV[i];
-		position = vec4(posV[i], 1.0);
-		glColor = vertexColV[i];
-		EmitVertex();
 	}
-	EndPrimitive();
+
+	#ifdef REALTIME_SHADOWS
+		// Fast clip-plane reject for triangles completely outside the shadow map frustum
+		vec4 p0 = gl_in[0].gl_Position;
+		vec4 p1 = gl_in[1].gl_Position;
+		vec4 p2 = gl_in[2].gl_Position;
+		bool outside =
+			(p0.x < -p0.w && p1.x < -p1.w && p2.x < -p2.w) ||
+			(p0.x >  p0.w && p1.x >  p1.w && p2.x >  p2.w) ||
+			(p0.y < -p0.w && p1.y < -p1.w && p2.y < -p2.w) ||
+			(p0.y >  p0.w && p1.y >  p1.w && p2.y >  p2.w);
+		if (!outside) {
+			for (int i = 0; i < 3; i++) {
+				gl_Position = gl_in[i].gl_Position;
+				mat = matV[i];
+				texCoord = texCoordV[i];
+				sunVec = sunVecV[i];
+				upVec = upVecV[i];
+				position = vec4(posV[i], 1.0);
+				glColor = vertexColV[i];
+				EmitVertex();
+			}
+			EndPrimitive();
+		}
+	#endif
 }

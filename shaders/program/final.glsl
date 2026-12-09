@@ -44,9 +44,9 @@ uniform sampler2D colortex3;
 
 	vec2 sharpenOffsets[4] = vec2[4](
 		vec2( viewD.x,  0.0),
-		vec2( 0.0,  viewD.x),
+		vec2( 0.0,  viewD.y),
 		vec2(-viewD.x,  0.0),
-		vec2( 0.0, -viewD.x)
+		vec2( 0.0, -viewD.y)
 	);
 
 	void SharpenImage(inout vec3 color, vec2 texCoordM) {

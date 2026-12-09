@@ -10,7 +10,7 @@ uniform mat4 gbufferModelView;
 uniform mat4 gbufferProjectionInverse;
 uniform mat4 gbufferModelViewInverse;
 uniform sampler2D colortex8;
-uniform sampler2D colortex15;
+uniform sampler2D blockAtlas;
 
 const ivec2[8] offsets = ivec2[8](
 	ivec2( 1, 0),
@@ -65,9 +65,9 @@ void main() {
 		vec3 vxPlayerPos = 8.0 * fract(0.125 * cameraPosition) + gbufferModelViewInverse[3].xyz;
 		ray_hit_t rayHit;
 		#ifdef ACCURATE_RT
-			rayHit = betterRayTrace(vxPlayerPos + normalize(dir.xyz), dir.xyz, colortex15);
+			rayHit = betterRayTrace(vxPlayerPos + normalize(dir.xyz), dir.xyz, blockAtlas);
 		#else
-			rayHit = raytrace(vxPlayerPos, dir.xyz, colortex15);
+			rayHit = raytrace(vxPlayerPos, dir.xyz, blockAtlas);
 		#endif
 		normalDepthData.xyz = rayHit.normal;
 		vec4 hitScreenPos = gbufferProjection * (gbufferModelView * vec4(rayHit.pos - vxPlayerPos, 1));

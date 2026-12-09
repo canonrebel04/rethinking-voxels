@@ -19,10 +19,8 @@ uniform sampler2D colortex0;
 //Pipeline Constants//
 const bool colortex0MipmapEnabled = true;
 
-//Common Variables//
-float weight[7] = float[7](1.0, 6.0, 15.0, 20.0, 15.0, 6.0, 1.0);
-
 //Common Functions//
+// 13-tap Jimenez (Call of Duty) hardware-bilinear downsample filter (3.77x fewer fetches than 7x7)
 vec3 BloomTile(float lod, vec2 offset, vec2 rescale) {
 	vec3 bloom = vec3(0.0);
 	float scale = exp2(lod);
@@ -30,15 +28,29 @@ vec3 BloomTile(float lod, vec2 offset, vec2 rescale) {
 	float padding = 0.5 + 0.005 * scale;
 
 	if (abs(coord.x - 0.5) < padding && abs(coord.y - 0.5) < padding) {
-		for (int i = -3; i <= 3; i++) {
-			for (int j = -3; j <= 3; j++) {
-				float wg = weight[i + 3] * weight[j + 3];
-				vec2 pixelOffset = vec2(i, j) * rescale;
-				vec2 bloomCoord = (texCoord - offset + pixelOffset) * scale;
-				bloom += texture2D(colortex0, bloomCoord).rgb * wg;
-			}
-		}
-		bloom /= 4096.0;
+		vec2 d = rescale * scale;
+		vec2 d2 = d * 2.0;
+
+		vec3 c  = texture2D(colortex0, coord).rgb;
+		vec3 i0 = texture2D(colortex0, coord + vec2(-d.x, -d.y)).rgb;
+		vec3 i1 = texture2D(colortex0, coord + vec2( d.x, -d.y)).rgb;
+		vec3 i2 = texture2D(colortex0, coord + vec2(-d.x,  d.y)).rgb;
+		vec3 i3 = texture2D(colortex0, coord + vec2( d.x,  d.y)).rgb;
+
+		vec3 e0 = texture2D(colortex0, coord + vec2(-d2.x,  0.0 )).rgb;
+		vec3 e1 = texture2D(colortex0, coord + vec2( d2.x,  0.0 )).rgb;
+		vec3 e2 = texture2D(colortex0, coord + vec2( 0.0 , -d2.y)).rgb;
+		vec3 e3 = texture2D(colortex0, coord + vec2( 0.0 ,  d2.y)).rgb;
+
+		vec3 o0 = texture2D(colortex0, coord + vec2(-d2.x, -d2.y)).rgb;
+		vec3 o1 = texture2D(colortex0, coord + vec2( d2.x, -d2.y)).rgb;
+		vec3 o2 = texture2D(colortex0, coord + vec2(-d2.x,  d2.y)).rgb;
+		vec3 o3 = texture2D(colortex0, coord + vec2( d2.x,  d2.y)).rgb;
+
+		bloom = c * 0.125
+		      + (i0 + i1 + i2 + i3) * 0.125
+		      + (e0 + e1 + e2 + e3) * 0.0625
+		      + (o0 + o1 + o2 + o3) * 0.03125;
 	}
 
 	return pow(bloom / 128.0, vec3(0.25));

@@ -1,13 +1,13 @@
 #include "/lib/common.glsl"
 
-const ivec3 workGroups = ivec3(64, 32, 64);
+const ivec3 workGroups = ivec3(16, 8, 16);
 
-layout(local_size_x = 1, local_size_y = 1, local_size_z = 1) in;
+layout(local_size_x = 4, local_size_y = 4, local_size_z = 4) in;
 
 #ifdef ACCURATE_RT
 
 uniform int frameCounter;
-uniform sampler2D colortex15;
+uniform sampler2D blockAtlas;
 
 #define WRITE_TO_SSBOS
 #include "/lib/vx/SSBOs.glsl"
@@ -15,25 +15,27 @@ uniform sampler2D colortex15;
 
 #define LOCAL_MAX_LIGHTCOUNT 8
 void main() {
-	vec3 thisVoxelLower = vec3(gl_WorkGroupID - pointerGridSize * 0.5);
-	vec3 thisVoxelUpper = vec3(gl_WorkGroupID - pointerGridSize * 0.5 + 1);
-	int triCountHere = readVolumePointer(ivec3(gl_WorkGroupID.xyz), 0);//pointerVolume[0][gl_WorkGroupID.x][gl_WorkGroupID.y][gl_WorkGroupID.z];
-	int triStripStart = readVolumePointer(ivec3(gl_WorkGroupID.xyz), 1);//pointerVolume[1][gl_WorkGroupID.x][gl_WorkGroupID.y][gl_WorkGroupID.z];
+	ivec3 cellCoord = ivec3(gl_GlobalInvocationID.xyz);
+	int triCountHere = readVolumePointer(cellCoord, 0);
+	if (triCountHere <= 0) return;
+
+	vec3 thisVoxelLower = vec3(cellCoord) - vec3(pointerGridSize) * 0.5;
+	int triStripStart = readVolumePointer(cellCoord, 1);
 	triCountHere = min(triCountHere, maxStripIndex - triStripStart);
 	int mats[LOCAL_MAX_LIGHTCOUNT];
 	ivec3 locs[LOCAL_MAX_LIGHTCOUNT];
 	int nLights = 0;
 	int lightClumps[LOCAL_MAX_TRIS/2][LOCAL_MAX_LIGHTCOUNT];
 	int lightClumpTriCounts[LOCAL_MAX_LIGHTCOUNT];
-	vec3 lowerBound = vec3(100000);
-	vec3 upperBound = vec3(-100000);
+	vec3 lowerBound = vec3(100000.0);
+	vec3 upperBound = vec3(-100000.0);
 	for (int i = 0; i < LOCAL_MAX_LIGHTCOUNT; i++) {
 		mats[i] = -1;
 		locs[i] = ivec3(-1);
 		lightClumpTriCounts[i] = 0;
 	}
 	for (int i = 1; i <= triCountHere; i++) {
-		int thisTriId = readTriPointer(triStripStart + i);//triPointerStrip[triStripStart + i];
+		int thisTriId = readTriPointer(triStripStart + i);
 		tri_t thisTri = tris[thisTriId];
 		vec3 lower0 = min(min(
 			thisTri.pos[0],
@@ -47,17 +49,14 @@ void main() {
 		);
 		lowerBound = min(lower0, lowerBound);
 		upperBound = max(upper0, upperBound);
-		int mat = int(thisTri.matBools % 65536);
-		bool emissive = getEmissive(mat);
-		if (emissive) {
+		int mat = int(thisTri.matBools & 65535u);
+		if (getEmissive(mat)) {
 			vec3 avgPos = 0.5 * (lower0 + upper0);
-			vec3 cnormal = cross(thisTri.pos[0] - thisTri.pos[1], thisTri.pos[0] - thisTri.pos[2]);
-			//avgPos -= 0.01 * normalize(cnormal);
 			vec3 localPos = avgPos / POINTER_VOLUME_RES - thisVoxelLower;
 			ivec3 loc = ivec3(greaterThan(localPos, vec3(0.5)));
 			bool newLight = true;
 			for (int j = 0; j < nLights; j++) {
-				vec3 dpos = abs(localPos - locs[j] * 0.5 - 0.25);
+				vec3 dpos = abs(localPos - vec3(locs[j]) * 0.5 - 0.25);
 				if (mats[j] == mat && max(max(dpos.x, dpos.y), dpos.z) < 0.27) {
 					newLight = false;
 					lightClumps[lightClumpTriCounts[j]][j] = thisTriId;
@@ -73,10 +72,10 @@ void main() {
 			}
 		}
 	}
-	lowerBound = lowerBound / POINTER_VOLUME_RES - vec3(gl_WorkGroupID) + pointerGridSize / 2;
-	upperBound = upperBound / POINTER_VOLUME_RES - vec3(gl_WorkGroupID) + pointerGridSize / 2;
-	ivec3 lowerBoundQuantized = ivec3(clamp(lowerBound, vec3(0), vec3(1)) * 31.0 - 0.9);
-	ivec3 upperBoundQuantized = ivec3(clamp(upperBound, vec3(0), vec3(1)) * 31.0 + 0.9);
+	lowerBound = lowerBound / POINTER_VOLUME_RES - vec3(cellCoord) + vec3(pointerGridSize) * 0.5;
+	upperBound = upperBound / POINTER_VOLUME_RES - vec3(cellCoord) + vec3(pointerGridSize) * 0.5;
+	ivec3 lowerBoundQuantized = clamp(ivec3(clamp(lowerBound, vec3(0.0), vec3(1.0)) * 31.0 - 0.9), ivec3(0), ivec3(31));
+	ivec3 upperBoundQuantized = clamp(ivec3(clamp(upperBound, vec3(0.0), vec3(1.0)) * 31.0 + 0.9), ivec3(0), ivec3(31));
 	int packedBounds =
 		lowerBoundQuantized.x +
 		(lowerBoundQuantized.y << 5) +
@@ -84,31 +83,28 @@ void main() {
 		(upperBoundQuantized.x << 15) +
 		(upperBoundQuantized.y << 20) +
 		(upperBoundQuantized.z << 25);
-	writeVolumePointer(ivec3(gl_WorkGroupID.xyz), 2, packedBounds);//pointerVolume[2][gl_WorkGroupID.x][gl_WorkGroupID.y][gl_WorkGroupID.z] = packedBounds;
+	writeVolumePointer(cellCoord, 2, packedBounds);
 	for (int i = 0; i < nLights; i++) {
 		int mat = mats[i];
 		vec3 lower = vec3( 100000.0);
-		vec3 upper = vec3(-10000.0);
-		float area = 0;
+		vec3 upper = vec3(-100000.0);
 		bool detectLightCol = false;
 		bool avgBound = false;
 		vec3 lightCol = getLightCol(mat);
-		float lightColSamples = 0;
-		if (lightCol == vec3(0)) {
-			 detectLightCol = true;
+		float lightColSamples = 0.0;
+		if (lightCol == vec3(0.0)) {
+			detectLightCol = true;
 		}
-		if ( // torches have way too large geometry, so a hack is needed to correctly detect their size
-			mat == 10496 || // torch
+		if (
+			mat == 10496 ||
 			mat == 10497 ||
-			mat == 10528 || // soul torch
+			mat == 10528 ||
 			mat == 10529 ||
-			mat == 12604 || // lit redstone torch
+			mat == 12604 ||
 			mat == 12605
 		) avgBound = true;
 		for (int j = 0; j < lightClumpTriCounts[i]; j++) {
 			tri_t thisTri = tris[lightClumps[j][i]];
-			vec3 cnormal = cross(thisTri.pos[0] - thisTri.pos[1], thisTri.pos[0] - thisTri.pos[2]);
-			area += length(cnormal);
 			vec3 thisLower = min(min(
 				thisTri.pos[0],
 				thisTri.pos[1]),
@@ -119,8 +115,6 @@ void main() {
 				thisTri.pos[1]),
 				thisTri.pos[2]
 			);
-			//thisLower = clamp(thisLower, thisVoxelLower * POINTER_VOLUME_RES, thisVoxelUpper * POINTER_VOLUME_RES);
-			//thisUpper = clamp(thisUpper, thisVoxelLower * POINTER_VOLUME_RES, thisVoxelUpper * POINTER_VOLUME_RES);
 			if (avgBound) {
 				vec3 avg0 = 0.5 * (thisLower + thisUpper);
 				lower = min(lower, avg0);
@@ -131,17 +125,17 @@ void main() {
 			}
 			if (detectLightCol) {
 				ivec2 texCoord = (
-					ivec2(thisTri.texCoord[0]%65536, thisTri.texCoord[0]/65536) +
-					ivec2(thisTri.texCoord[1]%65536, thisTri.texCoord[1]/65536) +
-					ivec2(thisTri.texCoord[2]%65536, thisTri.texCoord[2]/65536)
+					ivec2(thisTri.texCoord[0] & 65535u, thisTri.texCoord[0] >> 16u) +
+					ivec2(thisTri.texCoord[1] & 65535u, thisTri.texCoord[1] >> 16u) +
+					ivec2(thisTri.texCoord[2] & 65535u, thisTri.texCoord[2] >> 16u)
 				) / 3;
-				vec4 lightCol0 = texelFetch(colortex15, texCoord, 0);
+				vec4 lightCol0 = texelFetch(blockAtlas, texCoord, 0);
 				lightCol += lightCol0.rgb * lightCol0.a;
 				lightColSamples += lightCol0.a;
 			}
 		}
 		if (detectLightCol) {
-			lightCol /= lightColSamples;
+			lightCol /= max(lightColSamples, 0.0001);
 			lightCol = 0.97 * lightCol + 0.03;
 		}
 		vec3 avg = 0.5 * (upper + lower);
@@ -154,21 +148,21 @@ void main() {
 		light_t thisLight;
 		thisLight.pos = avg;
 		thisLight.size = size;
-		thisLight.packedColor = int(255 * lightCol.x + 0.5) + (int(255 * lightCol.y + 0.5) << 8) + (int(255 * lightCol.z + 0.5) << 16);
+		thisLight.packedColor = int(255.0 * lightCol.x + 0.5) + (int(255.0 * lightCol.y + 0.5) << 8) + (int(255.0 * lightCol.z + 0.5) << 16);
 		thisLight.brightnessMat = mat + (lightLevel << 16);
 		int globalLightId = atomicAdd(numLights, 1);
 		if (globalLightId < MAX_LIGHTS) {
 			lights[globalLightId] = thisLight;
 		} else {
-			nLights = i - 1;
 			break;
 		}
-		ivec3 coords = ivec3(thisLight.pos / POINTER_VOLUME_RES + pointerGridSize / 2) / 4;
-		ivec3 lowerBound = max(coords - lightLevel / int(4.01 * POINTER_VOLUME_RES) - 1, ivec3(0));
-		ivec3 upperBound = min(coords + lightLevel / int(4.01 * POINTER_VOLUME_RES) + 1, pointerGridSize / 4);
-		for (int x = lowerBound.x; x <= upperBound.x; x++) {
-			for (int y = lowerBound.y; y <= upperBound.y; y++) {
-				for (int z = lowerBound.z; z <= upperBound.z; z++) {
+		ivec3 coords = ivec3(thisLight.pos / POINTER_VOLUME_RES + vec3(pointerGridSize) * 0.5) >> 2;
+		int rangeCells = lightLevel / int(4.01 * POINTER_VOLUME_RES) + 1;
+		ivec3 lBound = max(coords - rangeCells, ivec3(0));
+		ivec3 uBound = min(coords + rangeCells, (pointerGridSize >> 2) - 1);
+		for (int x = lBound.x; x <= uBound.x; x++) {
+			for (int y = lBound.y; y <= uBound.y; y++) {
+				for (int z = lBound.z; z <= uBound.z; z++) {
 					incrementVolumePointer(ivec3(x, y, z), 4);
 				}
 			}

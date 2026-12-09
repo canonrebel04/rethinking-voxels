@@ -203,7 +203,7 @@ option.VBL_NETHER_MULT.comment=Volumetric Blocklight Strength in the nether rela
 option.VBL_END_MULT=Vol. Blocklight End Multiplier
 option.VBL_END_MULT.comment=Volumetric Blocklight Strength in the end relative to its overworld value.
 
-option.GI_STRENGTH=§7GI Strength (Unimplemented)
+option.GI_STRENGTH=GI Strength
 option.GI_STRENGTH.comment=Adjusts the strength of Global Illumination. This effect allows light that falls on a surface to illuminate its surroundings.
 
 option.GLOWING_MINERAL_BLOCKS=Glowing Mineral Blocks
