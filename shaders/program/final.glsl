@@ -42,20 +42,29 @@ uniform sampler2D colortex3;
 #if IMAGE_SHARPENING > 0
 	vec2 viewD = 1.0 / vec2(viewWidth, viewHeight);
 
-	vec2 sharpenOffsets[4] = vec2[4](
-		vec2( viewD.x,  0.0),
-		vec2( 0.0,  viewD.y),
-		vec2(-viewD.x,  0.0),
-		vec2( 0.0, -viewD.y)
-	);
-
+	// AMD RCAS (Robust Contrast Adaptive Sharpening) - crisp detail with zero edge halo ringing
 	void SharpenImage(inout vec3 color, vec2 texCoordM) {
-		float mult = 0.0125 * IMAGE_SHARPENING;
-		color *= 1.0 + 0.05 * IMAGE_SHARPENING;
+		vec3 n = texture2D(colortex3, texCoordM + vec2( 0.0,      viewD.y)).rgb;
+		vec3 s = texture2D(colortex3, texCoordM + vec2( 0.0,     -viewD.y)).rgb;
+		vec3 e = texture2D(colortex3, texCoordM + vec2( viewD.x,  0.0    )).rgb;
+		vec3 w = texture2D(colortex3, texCoordM + vec2(-viewD.x,  0.0    )).rgb;
 
-		for (int i = 0; i < 4; i++) {
-			color -= texture2D(colortex3, texCoordM + sharpenOffsets[i]).rgb * mult;
-		}
+		float lC = GetLuminance(color);
+		float lN = GetLuminance(n);
+		float lS = GetLuminance(s);
+		float lE = GetLuminance(e);
+		float lW = GetLuminance(w);
+
+		float mnL = min(lC, min(min(lN, lS), min(lE, lW)));
+		float mxL = max(lC, max(max(lN, lS), max(lE, lW)));
+
+		float peak = min(0.025 * float(IMAGE_SHARPENING), 0.16);
+		float hitMin = mnL / max(4.0 * mxL, 0.0001);
+		float hitMax = (1.0 - mxL) / min(4.0 * mnL - 4.0, -0.0001);
+		float lobe = max(-hitMin, hitMax);
+		float weight = clamp(lobe, -peak, 0.0);
+
+		color = clamp((color + (n + s + e + w) * weight) / (1.0 + 4.0 * weight), vec3(0.0), vec3(1.0));
 	}
 #endif
 

@@ -49,6 +49,9 @@ uniform ivec2 atlasSize;
 void main() {
 	matV = max(entityId, blockEntityId);
 	if (matV <= 0) matV = int(mc_Entity.x + 0.5);
+	// Hostdesk: the screen picture is a block-entity quad with a dynamic texture outside the block atlas. Don't
+	// voxelise it (it was being read as an atlas-coloured light); the monitor blocks themselves carry the light.
+	if (blockEntityId >= 1300 && blockEntityId <= 1571) matV = 0;
 
 	texCoordV = (gl_TextureMatrix[0] * gl_MultiTexCoord0).xy;
 

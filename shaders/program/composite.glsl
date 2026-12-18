@@ -1,5 +1,7 @@
 ////////////////////////////////////////
 // Complementary Reimagined by EminGT //
+// Composite1: Full-Res VL Upsample & //
+// Refraction + Bloom Fog Combine     //
 ////////////////////////////////////////
 
 //Common//
@@ -9,16 +11,15 @@
 #ifdef FRAGMENT_SHADER
 
 flat in float vlFactor;
-
 noperspective in vec2 texCoord;
-
 flat in vec3 upVec, sunVec;
 
 //Uniforms//
 uniform int isEyeInWater;
+uniform int frameCounter;
 
 uniform float viewWidth, viewHeight;
-vec2 view = vec2(viewWidth, viewHeight);
+uniform float far, near;
 
 uniform vec3 cameraPosition;
 
@@ -26,90 +27,32 @@ uniform mat4 gbufferProjectionInverse;
 
 uniform sampler2D colortex0;
 uniform sampler2D colortex4;
+uniform sampler2D colortex13;
 uniform sampler2D depthtex0;
 uniform sampler2D depthtex1;
 
-	#undef BL_SHADOW_MODE
-	#undef PP_BL_SHADOWS
-	#undef PP_SUN_SHADOWS
-	#ifndef PER_BLOCK_LIGHT
-		#define PER_BLOCK_LIGHT
-	#endif
-#if defined LIGHTSHAFTS_ACTIVE || WATER_QUALITY >= 3
+#if WATER_QUALITY >= 2
 	uniform float frameTimeCounter;
-	uniform float far, near;
-
 	uniform mat4 gbufferProjection;
 	uniform mat4 gbufferModelViewInverse;
-	uniform mat4 shadowModelView;
-	uniform mat4 shadowProjection;
-
-	uniform sampler2D noisetex;
-	
-	#if LIGHTSHAFT_BEHAVIOUR == 1
-		uniform mat4 shadowModelViewInverse;
-		uniform mat4 shadowProjectionInverse;
-
-		#include "/lib/util/textRendering.glsl"
-
-		void beginTextM(int textSize, vec2 offset) {
-			beginText(ivec2(vec2(viewWidth, viewHeight) * texCoord) / textSize, ivec2(0 + offset.x, viewHeight / textSize - offset.y));
-			text.bgCol = vec4(0.0);
-		}
-	#endif
-#endif
-
-#ifdef LIGHTSHAFTS_ACTIVE
-	uniform int frameCounter;
-
-	//uniform float viewWidth, viewHeight;
-	uniform float blindness;
-	uniform float darknessFactor;
-	uniform float frameTime;
-	uniform float frameTimeSmooth;
-
-	uniform ivec2 eyeBrightness;
-	uniform ivec2 eyeBrightnessSmooth;
-	uniform ivec2 atlasSize;
-
-	uniform vec3 skyColor;
-	uniform vec3 previousCameraPosition;
-
-	uniform sampler2D blockAtlas;
-	#define ATLASTEX blockAtlas
-	uniform sampler2D colortex3;
-	uniform sampler2D shadowtex0;
-	uniform sampler2DShadow shadowtex1;
-	uniform sampler2D shadowcolor1;
-#endif
-
-#if WATER_QUALITY >= 3
 	uniform sampler2D colortex1;
+	uniform sampler2D noisetex;
 #endif
 
-//Pipeline Constants//
-//const bool colortex0MipmapEnabled = true;
+#if defined OVERWORLD && LIGHTSHAFT_BEHAVIOUR == 1 && defined REALTIME_SHADOWS
+	uniform float frameTimeSmooth;
+	uniform mat4 shadowModelViewInverse;
+	uniform mat4 shadowProjectionInverse;
+	uniform sampler2D shadowtex0;
+#endif
+
+vec2 view = vec2(viewWidth, viewHeight);
+ivec2 iView = ivec2(viewWidth + 0.5, viewHeight + 0.5);
+ivec2 halfView = max(iView / 2, ivec2(1));
 
 //Common Variables//
 float SdotU = dot(sunVec, upVec);
 float sunFactor = SdotU < 0.0 ? clamp(SdotU + 0.375, 0.0, 0.75) / 0.75 : clamp(SdotU + 0.03125, 0.0, 0.0625) / 0.0625;
-
-#ifdef LIGHTSHAFTS_ACTIVE
-	float sunVisibility = clamp(SdotU + 0.0625, 0.0, 0.125) / 0.125;
-	float sunVisibility2 = sunVisibility * sunVisibility;
-	float shadowTimeVar1 = abs(sunVisibility - 0.5) * 2.0;
-	float shadowTimeVar2 = shadowTimeVar1 * shadowTimeVar1;
-	float shadowTime = shadowTimeVar2 * shadowTimeVar2;
-	float vlTime = min(abs(SdotU) - 0.05, 0.15) / 0.15;
-	
-	#ifdef OVERWORLD
-		vec3 lightVec = sunVec * ((timeAngle < 0.5325 || timeAngle > 0.9675) ? 1.0 : -1.0);
-	#else
-		vec3 lightVec = sunVec;
-	#endif
-#endif
-
-//Common Functions//
 
 //Includes//
 #include "/lib/atmospherics/fog/waterFog.glsl"
@@ -118,22 +61,40 @@ float sunFactor = SdotU < 0.0 ? clamp(SdotU + 0.375, 0.0, 0.75) / 0.75 : clamp(S
 	#include "/lib/atmospherics/fog/bloomFog.glsl"
 #endif
 
-#ifdef LIGHTSHAFTS_ACTIVE
-	#ifdef END
-		#include "/lib/atmospherics/enderBeams.glsl"
-	#endif
-	#include "/lib/atmospherics/volumetricLight.glsl"
-
-	#ifdef ATM_COLOR_MULTS
-		#include "/lib/colors/colorMultipliers.glsl"
-	#endif
-#endif
-
-#if WATER_QUALITY >= 3
-	#include "/lib/util/spaceConversion.glsl"
-
+#if WATER_QUALITY >= 2
+	vec3 ViewToPlayer(vec3 pos) {
+		return mat3(gbufferModelViewInverse) * pos + gbufferModelViewInverse[3].xyz;
+	}
 	#include "/lib/materials/materialMethods/refraction.glsl"
 #endif
+
+float GetLinearDepthC1(float depth) {
+	return (2.0 * near) / (far + near - depth * (far - near));
+}
+
+// 4-tap Depth-Aware Joint-Bilateral Upsample of Half-Res Volumetrics (colortex13)
+vec3 UpsampleVolumetricLight(ivec2 pixelCoord, float linZ1) {
+	vec2 hrPos = vec2(pixelCoord) * 0.5;
+	ivec2 baseCoord = clamp(ivec2(floor(hrPos)), ivec2(0), halfView - 1);
+	vec2 f = clamp(hrPos - vec2(baseCoord), vec2(0.0), vec2(1.0));
+	float invSigmaZ = 1.0 / (0.015 * linZ1 + 0.001);
+
+	vec3 accum = vec3(0.0);
+	float wSum = 0.0;
+	for (int dy = 0; dy <= 1; dy++) {
+		for (int dx = 0; dx <= 1; dx++) {
+			ivec2 hCoord = min(baseCoord + ivec2(dx, dy), halfView - 1);
+			vec4 sVL = texelFetch(colortex13, hCoord, 0);
+			float bW = (dx == 0 ? (1.0 - f.x) : f.x) * (dy == 0 ? (1.0 - f.y) : f.y);
+			float wZ = exp(-abs(sVL.a - linZ1) * invSigmaZ);
+			float w = bW * wZ;
+			accum += sVL.rgb * w;
+			wSum += w;
+		}
+	}
+	if (wSum > 0.0001) return accum / wSum;
+	return texelFetch(colortex13, clamp(ivec2(hrPos + 0.5), ivec2(0), halfView - 1), 0).rgb;
+}
 
 //Program//
 void main() {
@@ -142,58 +103,74 @@ void main() {
 	float z0 = texelFetch(depthtex0, texelCoord, 0).r;
 	float z1 = texelFetch(depthtex1, texelCoord, 0).r;
 
-	#if defined LIGHTSHAFTS_ACTIVE || WATER_QUALITY >= 3 || defined BLOOM_FOG && !defined MOTION_BLURRING
+	#if WATER_QUALITY >= 2 || (defined BLOOM_FOG && !defined MOTION_BLURRING)
 		vec4 screenPos = vec4(texCoord, z0, 1.0);
 		vec4 viewPos = gbufferProjectionInverse * (screenPos * 2.0 - 1.0);
 		viewPos /= viewPos.w;
 		float lViewPos = length(viewPos.xyz);
 	#endif
 
-	#if WATER_QUALITY >= 3
+	#if WATER_QUALITY >= 2
 		DoRefraction(color, z0, z1, viewPos.xyz, lViewPos);
 	#endif
 
-	vec4 volumetricLight = vec4(0.0);
+	vec3 volumetricLight = vec3(0.0);
+	float vlFactorM = vlFactor;
 
-	#ifdef LIGHTSHAFTS_ACTIVE
-		float vlFactorM = vlFactor;
-
-		/* The "1.0 - translucentMult" trick is done because of the default color attachment
-		value being vec3(0.0). This makes it vec3(1.0) to avoid issues especially on improved glass */
-		vec3 translucentMult = 1.0 - texelFetch(colortex3, texelCoord, 0).rgb;
-
-		vec3 nViewPos = normalize(viewPos.xyz);
-		#if defined OVERWORLD && defined REALTIME_SHADOWS || defined END
-			float VdotL = dot(nViewPos, lightVec);
-			float VdotU = dot(nViewPos, upVec);
-		#else
-			float VdotL = 0.0;
-			float VdotU = 0.0;
-		#endif
-
-		float dither = texture2D(noisetex, texCoord * view / 128.0).b;
-		#ifdef TAA
-			dither = fract(dither + 1.61803398875 * mod(float(frameCounter), 3600.0));
-		#endif
-
-		vec4 screenPos1 = vec4(texCoord, z1, 1.0);
-		vec4 viewPos1 = gbufferProjectionInverse * (screenPos1 * 2.0 - 1.0);
-		viewPos1 /= viewPos1.w;
-		float lViewPos1 = length(viewPos1.xyz);
-
-		volumetricLight = GetVolumetricLight(color, vlFactorM, translucentMult, lViewPos1, nViewPos, VdotL, VdotU, texCoord, z0, z1, dither);
-		
-		#ifdef ATM_COLOR_MULTS
-			volumetricLight.rgb *= GetAtmColorMult();
-		#endif
+	#if defined LIGHTSHAFTS_ACTIVE || (defined NETHER && defined VOLUMETRIC_BLOCKLIGHT)
+		float linZ1 = GetLinearDepthC1(z1);
+		volumetricLight = UpsampleVolumetricLight(texelCoord, linZ1);
 	#endif
 
-	/*color.rgb = vec3(lViewPos);
-	if (gl_FragCoord.x > 960)
-	color.rgb = vec3(GetApproxDistance(z1));
-	color.rgb *= 0.02;
-	color.rgb = min(color.rgb, vec3(2.0));*/
-	
+	// Single-pixel adaptive lightshaft factor update (Overworld)
+	#if defined OVERWORLD && LIGHTSHAFT_BEHAVIOUR == 1 && defined REALTIME_SHADOWS
+		if (viewWidth + viewHeight - gl_FragCoord.x - gl_FragCoord.y < 1.5) {
+			if (frameCounter % max(1, int(0.06666 / max(frameTimeSmooth, 0.0001) + 0.5)) == 0) {
+				int salsX = 5;
+				int salsY = 5;
+				vec2 viewM = 1.0 / vec2(salsX, salsY);
+				float salsSampleSum = 0.0;
+				int salsSampleCount = 0;
+				for (float i = 0.25; i < salsX; i++) {
+					for (float h = 0.45; h < salsY; h++) {
+						vec2 coord = 0.3 + 0.4 * viewM * vec2(i, h);
+						float salsSample = texture2D(shadowtex0, coord).x;
+						if (salsSample < 0.55) {
+							vec3 salsShadowNDC = vec3(coord, salsSample) * 2.0 - 1.0;
+							salsShadowNDC.z /= 0.2;
+							float distb = length(salsShadowNDC.xy);
+							float distortFactor = 1.0 - shadowMapBias + distb * shadowMapBias;
+							salsShadowNDC.xy *= distortFactor;
+
+							vec4 salsShadowViewPos = shadowProjectionInverse * vec4(salsShadowNDC, 1.0);
+							salsShadowViewPos.xyz /= salsShadowViewPos.w;
+							salsSampleSum += (shadowModelViewInverse * vec4(salsShadowViewPos.xyz, 1.0)).y;
+							salsSampleCount++;
+						}
+					}
+				}
+
+				float salsCheck = salsSampleCount > 0 ? (salsSampleSum / float(salsSampleCount)) : 0.0;
+				int reduceAmount = 2;
+
+				int skyCheck = 0;
+				for (float i = 0.1; i < 1.0; i += 0.2) {
+					skyCheck += int(texelFetch(depthtex0, ivec2(view.x * i, view.y * 0.9), 0).x == 1.0);
+				}
+				if (skyCheck >= 4) {
+					salsCheck = 0.0;
+					reduceAmount = 3;
+				}
+
+				if (salsCheck > 7.0) {
+					vlFactorM = min(vlFactorM + OSIEBCA, 1.0);
+				} else {
+					vlFactorM = max(vlFactorM - OSIEBCA * reduceAmount, 0.0);
+				}
+			}
+		} else vlFactorM = 0.0;
+	#endif
+
 	if (isEyeInWater == 1) {
 		if (z0 == 1.0) color.rgb = waterFogColor;
 
@@ -203,13 +180,13 @@ void main() {
 		volumetricLight.rgb *= pow2(underwaterMult * 0.71);
 	} else if (isEyeInWater == 2) {
 		if (z1 == 1.0) color.rgb = fogColor * 5.0;
-		
-		volumetricLight.rgb *= 0.0;
+
+		volumetricLight.rgb = vec3(0.0);
 	}
-	
+
 	color = pow(color, vec3(2.2));
-	
-	#ifdef LIGHTSHAFTS_ACTIVE
+
+	#if defined LIGHTSHAFTS_ACTIVE || (defined NETHER && defined VOLUMETRIC_BLOCKLIGHT)
 		#ifndef OVERWORLD
 			volumetricLight.rgb *= volumetricLight.rgb;
 		#endif
@@ -217,26 +194,13 @@ void main() {
 	#endif
 
 	#if defined BLOOM_FOG && !defined MOTION_BLURRING
-		color *= GetBloomFog(lViewPos); // Reminder: Bloom Fog moves between composite and composite2 depending on Motion Blur
+		color *= GetBloomFog(lViewPos);
 	#endif
-	
-	/*//if (texCoord.x < 0.25 && texCoord.y < 0.25)
-	vec4 wpos = vec4(shadowModelView[3][0], shadowModelView[3][1], shadowModelView[3][2], shadowModelView[3][3]);
-	wpos = shadowProjection * wpos;
-	wpos /= wpos.w;
-	vec4 shadowPosition = DistortShadow(wpos, 1.0 - shadowMapBias);
-	float checkS = texture2D(shadowtex0, texCoord).x;
-	vec3 checkColor = vec3(1.0 - checkS);
-	checkColor *= mix(vec3(0,1,0), vec3(0,0,1), clamp((checkS-shadowPosition.z)*65536.0,0.0,1.0));
-	if (checkS > 0.55) checkColor = vec3(checkColor.g + checkColor.b,0,0) * 3.0;
-	color += checkColor * 2.0;*/
-
-	//if (texCoord.y < 0.05 && vlFactor > texCoord.x) color = vec3(1,0,1);
 
 	/* DRAWBUFFERS:0 */
 	gl_FragData[0] = vec4(color, 1.0);
-	
-	#if LIGHTSHAFT_QUALITY > 0 && defined OVERWORLD && defined REALTIME_SHADOWS || defined END // Can't use LIGHTSHAFTS_ACTIVE on Optifine
+
+	#if LIGHTSHAFT_QUALITY > 0 && defined OVERWORLD && defined REALTIME_SHADOWS || defined END
 		/* DRAWBUFFERS:04 */
 		gl_FragData[1] = vec4(tex4val, vlFactorM);
 	#endif
@@ -248,37 +212,23 @@ void main() {
 #ifdef VERTEX_SHADER
 
 flat out float vlFactor;
-
 noperspective out vec2 texCoord;
-
 flat out vec3 upVec, sunVec;
 
-//Uniforms//
 #if LIGHTSHAFT_BEHAVIOUR == 1 || defined END
 	uniform float viewWidth, viewHeight;
-	
 	uniform sampler2D colortex4;
 #endif
 
-//Attributes//
-
-//Common Variables//
-
-//Common Functions//
-
-//Includes//
-
-//Program//
 void main() {
 	gl_Position = ftransform();
-
 	texCoord = (gl_TextureMatrix[0] * gl_MultiTexCoord0).xy;
 
 	upVec = normalize(gbufferModelView[1].xyz);
 	sunVec = GetSunVector();
 
 	#if LIGHTSHAFT_BEHAVIOUR == 1 || defined END
-		vlFactor = texelFetch(colortex4, ivec2(viewWidth-1, viewHeight-1), 0).a;
+		vlFactor = texelFetch(colortex4, ivec2(viewWidth - 1.0, viewHeight - 1.0), 0).a;
 	#else
 		#if LIGHTSHAFT_BEHAVIOUR == 2
 			vlFactor = 0.0;

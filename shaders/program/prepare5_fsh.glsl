@@ -97,10 +97,11 @@ void main() {
 						if (dot(dir, dir) >= maxRadius * maxRadius) break;
 
 						if (dot(dir, normalDepthData.xyz) > 0.0 || materialData.a < 0.75) {
-							vec3 rnd = fract(r3Seq(frameCounter * 7 + lightNum) + vxIGN(vec2(localCoords)));
-							vec3 jitter = rnd * 1.96 - 0.98;
+							vec3 rnd = fract(hash33(vec3(localCoords, 0.0)) + r3Seq(frameCounter + lightNum * 17));
+							vec3 jitter = rnd * 1.92 - 0.96;
 							if (dot(jitter, dir) > 0.0) jitter = -jitter;
-							vec3 offset = jitter * thisLight.size;
+							vec3 jitterSize = min(thisLight.size, vec3(BLOCKLIGHT_SOURCE_SIZE * 0.2));
+							vec3 offset = jitter * jitterSize;
 							vec3 sssOffset = materialData.a < 0.75 ? max(viewDist * 0.03, 0.3) * normalize(dir) : vec3(0.0);
 
 							vec3 trans = raytraceShadow(vxPos + sssOffset, dir + offset - sssOffset, thisLight.pos, thisLight.size, blockAtlas);

@@ -65,6 +65,11 @@ uniform sampler2D noisetex;
 
 #if WATER_QUALITY >= 2 || WATER_REFLECT_QUALITY >= 1
 	uniform sampler2D depthtex1;
+#ifdef DISTANT_HORIZONS
+	uniform float dhNearPlane, dhFarPlane;
+	uniform mat4 dhProjectionInverse;
+	uniform sampler2D dhDepthTex0;
+#endif
 #endif
 
 #if WATER_REFLECT_QUALITY >= 1
@@ -202,7 +207,7 @@ void main() {
 		if (pow2(cloudLinearDepth + OSIEBCA * dither) * far < min(lViewPos, far)) discard;
 	#endif
 
-	#if WATER_QUALITY >= 3
+	#if WATER_QUALITY >= 2
 		float materialMask = 0.0;
 	#endif
 
@@ -332,7 +337,7 @@ void main() {
 	gl_FragData[0] = color;
 	gl_FragData[1] = vec4(1.0 - translucentMult.rgb, translucentMult.a);
 
-	#if WATER_QUALITY >= 3
+	#if WATER_QUALITY >= 2
 		/* DRAWBUFFERS:031 */
 		gl_FragData[2] = vec4(0.0, materialMask, 0.0, 1.0);
 	#endif

@@ -26,17 +26,54 @@ vec3 GetSky(float VdotU, float VdotS, float dither, bool doGlare, bool doGround)
          downColor = mix(upColor, downColor, invRainFactor);
 
     // Mix the colors
-        // Set sky gradient
-        float VdotUM1 = pow2(1.0 - VdotUmax0);
-              VdotUM1 = pow(VdotUM1, 1.0 - VdotSM2 * 0.4);
-              VdotUM1 = mix(VdotUM1, 1.0, rainFactor2 * 0.2);
-        vec3 finalSky = mix(upColor, middleColor, VdotUM1);
+        #if ATMOSPHERE_MODE == 1
+            // Physical Rayleigh + Mie + Ozone spherical-shell atmospheric scattering (Hillaire-inspired)
+            float muV = max(VdotU, 0.0);
+            float muS = clamp(dot(sunVec, upVec), -0.25, 1.0);
+            float viewAir = 1.0 / (muV + 0.14);
+            float sunAir  = 1.0 / (max(muS, 0.0) + 0.12);
 
-        // Add sunset color
-        float VdotUM2 = pow2(1.0 - abs(VdotU));
-              VdotUM2 = VdotUM2 * VdotUM2 * (3.0 - 2.0 * VdotUM2);
-              VdotUM2 *= (0.7 - nightFactorM + VdotSM1 * (0.3 + nightFactorM)) * invNoonFactor * sunFactor;
-        finalSky = mix(finalSky, sunsetDownSkyColor * (1.0 + VdotSM1 * 0.3), VdotUM2 * invRainFactor);
+            const vec3 betaR = vec3(0.058, 0.135, 0.331);
+            const vec3 betaO = vec3(0.065, 0.188, 0.0085); // Ozone twilight belt
+            const vec3 betaM = vec3(0.021);
+
+            vec3 opticalDepthV = (betaR * 1.15 + betaO * 0.45 + betaM) * viewAir;
+            vec3 opticalDepthS = (betaR * 0.95 + betaO * 0.65 + betaM * 1.2) * sunAir;
+            vec3 transmittanceS = exp(-opticalDepthS * 0.55);
+            vec3 transmittanceV = exp(-opticalDepthV * 0.45);
+
+            float phaseR = 0.75 * (1.0 + VdotS * VdotS);
+            float mieG = 0.72;
+            float phaseM = (1.0 - mieG * mieG) / (4.0 * 3.14159265 * pow(max(1.0 + mieG * mieG - 2.0 * mieG * VdotS, 0.04), 1.5));
+
+            vec3 scatterDay = (betaR * phaseR * 1.45 + betaM * clamp(phaseM * 1.6, 0.0, 2.5))
+                            * (1.0 - transmittanceV) / max(betaR + betaM, vec3(0.001))
+                            * (transmittanceS * 0.75 + vec3(0.18, 0.24, 0.36));
+
+            // Blend physical scattering smoothly with Complementary night/rain palette
+            float VdotUM1 = pow2(1.0 - VdotUmax0);
+                  VdotUM1 = pow(VdotUM1, 1.0 - VdotSM2 * 0.4);
+                  VdotUM1 = mix(VdotUM1, 1.0, rainFactor2 * 0.2);
+            vec3 classicSky = mix(upColor, middleColor, VdotUM1);
+            float VdotUM2 = pow2(1.0 - abs(VdotU));
+                  VdotUM2 = VdotUM2 * VdotUM2 * (3.0 - 2.0 * VdotUM2);
+                  VdotUM2 *= (0.7 - nightFactorM + VdotSM1 * (0.3 + nightFactorM)) * invNoonFactor * sunFactor;
+            classicSky = mix(classicSky, sunsetDownSkyColor * (1.0 + VdotSM1 * 0.3), VdotUM2 * invRainFactor);
+
+            vec3 finalSky = mix(classicSky, scatterDay * 0.55 + classicSky * 0.48, sunFactor * invRainFactor * 0.85);
+        #else
+            // Set sky gradient
+            float VdotUM1 = pow2(1.0 - VdotUmax0);
+                  VdotUM1 = pow(VdotUM1, 1.0 - VdotSM2 * 0.4);
+                  VdotUM1 = mix(VdotUM1, 1.0, rainFactor2 * 0.2);
+            vec3 finalSky = mix(upColor, middleColor, VdotUM1);
+
+            // Add sunset color
+            float VdotUM2 = pow2(1.0 - abs(VdotU));
+                  VdotUM2 = VdotUM2 * VdotUM2 * (3.0 - 2.0 * VdotUM2);
+                  VdotUM2 *= (0.7 - nightFactorM + VdotSM1 * (0.3 + nightFactorM)) * invNoonFactor * sunFactor;
+            finalSky = mix(finalSky, sunsetDownSkyColor * (1.0 + VdotSM1 * 0.3), VdotUM2 * invRainFactor);
+        #endif
 
         // Add sky ground with fake light scattering
         float VdotUM3 = min(max(-VdotU + 0.1, 0.0) / 0.35, 1.0);

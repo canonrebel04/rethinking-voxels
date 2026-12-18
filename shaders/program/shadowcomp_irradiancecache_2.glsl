@@ -38,6 +38,10 @@ bool getOcclusion(int lightPointer, vec3 pos0) {
 void main() {
 	const mat3 eye = mat3(1);
 	ivec3 camOffset = ivec3(8.01 * (floor(0.125 * cameraPosition) - floor(0.125 * previousCameraPosition)));
+	// Time-slice stationary occlusion updates (25% of volume/frame) to cut 1M-thread dispatch by 4x
+	if (camOffset == ivec3(0) && ((uint(frameCounter) + gl_WorkGroupID.x + gl_WorkGroupID.y + gl_WorkGroupID.z) & 3u) != 0u) {
+		return;
+	}
 	const ivec3 totalSize = int(POINTER_VOLUME_RES + 0.5) * pointerGridSize;
 	ivec3 iGlobalInvocationID = ivec3(gl_GlobalInvocationID);
 	iGlobalInvocationID = // This is a horrible hack that assumes execution order of threads. If the irradiance

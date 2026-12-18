@@ -103,7 +103,7 @@ void main() {
 			int faceNum = atomicAdd(numFaces, 1);
 			if (faceNum < MAX_TRIS) {
 				incrementVolumePointer(pointerGridCoords, 0);//atomicAdd(pointerVolume[0][pointerGridCoords.x][pointerGridCoords.y][pointerGridCoords.z], 1);
-				int bools = ((mat0 / 10000 >= 5) ? 1 : 0);
+				int bools = ((mat0 / 10000 >= 5) ? 1 : 0) | (getEmissive(mat0) ? 2 : 0);
 				tris[faceNum].matBools = mat0 + (bools << 16);
 				tris[faceNum].bvhParent =
 					originBlock.x +

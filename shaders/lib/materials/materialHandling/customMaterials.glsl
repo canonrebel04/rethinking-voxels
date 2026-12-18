@@ -53,10 +53,14 @@ void GetCustomMaterials(inout vec4 color, inout vec3 normalM, inout vec2 lmCoord
         normalM -= vec3(0.5, 0.5, 0.0);
         normalM = normalM * 2.0 - 1.0;
 
-        #if RP_MODE == 3 // labPBR
+        #if RP_MODE == 3 // labPBR 1.3
+            // Baked Ambient Occlusion in normals.b
+            if (normalMap.b > 0.01 && normalMap.b < 0.995) {
+                color.rgb *= mix(1.0, normalMap.b, 0.65);
+            }
             if (normalM.x + normalM.y > -1.999) {
                 if (length(normalM.xy) > 1.0) normalM.xy = normalize(normalM.xy);
-                normalM.z = sqrt(1.0 - dot(normalM.xy, normalM.xy));
+                normalM.z = sqrt(max(1.0 - dot(normalM.xy, normalM.xy), 0.0));
                 normalM.xyz = normalize(clamp(normalM.xyz, vec3(-1.0), vec3(1.0)));
             } else normalM = vec3(0.0, 0.0, 1.0);
         #endif
@@ -101,8 +105,15 @@ void GetCustomMaterials(inout vec4 color, inout vec3 normalM, inout vec2 lmCoord
     smoothnessD = smoothnessM;
     highlightMult = 1.0 + 2.5 * specularMap.r;
     
-    #if RP_MODE == 3 // labPBR
+    #if RP_MODE == 3 // labPBR 1.3
         highlightMult *= 0.5 + 0.5 * specularMap.g;
+        // Porosity in specular.b [0..64/255]: darkens porous surfaces when wet during rain
+        if (specularMap.b < 64.5 / 255.0) {
+            float porosity = specularMap.b * (255.0 / 64.0);
+            float wetDarken = rainFactor * lmCoordM.y * porosity * 0.42;
+            color.rgb *= 1.0 - wetDarken;
+            smoothnessD = mix(smoothnessD, max(smoothnessD, 0.65), rainFactor * lmCoordM.y * (1.0 - porosity * 0.5));
+        }
     #endif
 
     #if CUSTOM_EMISSION_INTENSITY > 0

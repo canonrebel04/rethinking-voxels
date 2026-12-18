@@ -19,6 +19,18 @@
 			vec3 screenPos = gl_FragCoord.xyz / vec3(textureSize(colortex12, 0), 1);
 			vec4 prevCol = texture2D(colortex12, screenPos.xy);
 
+			#if defined GBUFFERS_TERRAIN && defined IRRADIANCECACHE
+				// Prevent seeing behind-the-wall room lighting on close foreground walls during camera motion
+				float tracedDepth = 1.0 - prevCol.a;
+				if (gl_FragCoord.z > 0.56 && tracedDepth > gl_FragCoord.z + 0.008) {
+					vec3 fb = length(worldNormal) > 0.01
+						? readIrradianceCache(vxPos + 0.5 * worldNormal, worldNormal)
+						: readIrradianceCache(vxPos, 6);
+					float fbB = max(max(fb.x, fb.y), max(fb.z, 0.000000001));
+					return (fb / fbB * log(fbB * 0.4 + 1.0)) * 2.0;
+				}
+			#endif
+
 			return prevCol.xyz * 2;
 		}
 	#endif

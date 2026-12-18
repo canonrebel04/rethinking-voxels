@@ -981,3 +981,16 @@ option.ATM_END_R=Atmosphere Red Multiplier
 option.ATM_END_G=Atmosphere Green Multiplier
 option.ATM_END_B=Atmosphere Blue Multiplier
 option.ATM_END_I=Atmosphere Intensity Multiplier
+
+profile.CINEMATIC=Cinematic
+
+option.TONEMAP_OPERATOR=Tonemapper
+value.TONEMAP_OPERATOR.0=BSL Classic
+value.TONEMAP_OPERATOR.1=AgX Filmic
+value.TONEMAP_OPERATOR.2=PBR Neutral
+option.TONEMAP_OPERATOR.comment=Selects the HDR tonemapping operator. AgX preserves rich colored torch, lava, and portal hues without clipping to harsh yellow/white.
+
+option.ATMOSPHERE_MODE=Atmosphere Scattering
+value.ATMOSPHERE_MODE.0=Classic Complementary
+value.ATMOSPHERE_MODE.1=Physical Rayleigh/Mie/Ozone
+option.ATMOSPHERE_MODE.comment=Physical mode uses spherical-shell Rayleigh, Mie, and Ozone atmospheric scattering for realistic sunsets and twilight belts.

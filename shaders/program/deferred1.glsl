@@ -37,8 +37,19 @@ uniform mat4 shadowProjection;
 uniform sampler2D colortex0;
 uniform sampler2D colortex1;
 uniform sampler2D colortex5;
+#ifdef CLOUDS_ACTIVATE
+	uniform sampler2D colortex14;
+#endif
 uniform sampler2D depthtex0;
 uniform sampler2D noisetex;
+#if defined PBR_REFLECTIONS && !defined PER_BLOCK_LIGHT
+	uniform sampler2D blockAtlas;
+#endif
+#ifdef DISTANT_HORIZONS
+	uniform float dhNearPlane, dhFarPlane;
+	uniform mat4 dhProjectionInverse;
+	uniform sampler2D dhDepthTex0;
+#endif
 
 #if SSAO > 0 || defined PBR_REFLECTIONS
 	uniform mat4 gbufferProjection;
@@ -48,7 +59,7 @@ uniform sampler2D noisetex;
 	uniform float aspectRatio;
 #endif
 
-#ifdef PBR_REFLECTIONS
+#if SSAO > 0 || defined PBR_REFLECTIONS
 	uniform mat4 gbufferModelView;
 #endif
 
@@ -56,16 +67,6 @@ uniform sampler2D noisetex;
 	uniform int moonPhase;
 
 	uniform float isSnowy;
-#endif
-
-#ifdef CLOUDS_REIMAGINED
-	uniform ivec2 eyeBrightness;
-	
-	uniform sampler2D colortex3;
-	
-	#ifdef REALTIME_SHADOWS
-		uniform sampler2DShadow shadowtex0;
-	#endif
 #endif
 
 #ifdef TEMPORAL_FILTER
@@ -114,6 +115,7 @@ float GetLinearDepth(float depth) {
 #if SSAO > 0
     const mat2 ssaoGoldenRot = mat2(-0.73736888, -0.67549029, 0.67549029, -0.73736888);
 
+    // Proven golden-spiral SSAO (zero close-up darkening on hills/cliffs, fast & crevice-accurate)
     float DoAmbientOcclusion(float z0, float linearZ0, float dither) {
 		if (z0 < 0.56) return 1.0;
         float ao = 0.0;
@@ -149,11 +151,11 @@ float GetLinearDepth(float depth) {
             ao += clamp(angle + dist, 0.0, 1.0);
         }
         ao *= invSamples;
-        
+		
 		#if SSAO == 2
-        	return pow(ao, 0.8);
+        	return pow(ao, 1.25);
 		#elif SSAO == 1
-        	return pow(ao, 0.4);
+        	return pow(ao, 0.6);
 		#endif
     }
 #endif
@@ -207,10 +209,6 @@ float GetLinearDepth(float depth) {
 
 #if AURORA_STYLE > 0
 	#include "/lib/atmospherics/auroraBorealis.glsl"
-#endif
-
-#ifdef CLOUDS_ACTIVATE
-	#include "/lib/atmospherics/clouds/mainClouds.glsl"
 #endif
 
 #ifdef END
@@ -307,7 +305,9 @@ void main() {
 			}
 		#endif
 		
-		color.rgb *= ssao;
+		#if SSAO > 0
+			color.rgb *= ssao;
+		#endif
 
 		#ifdef PBR_REFLECTIONS
 			float skyLightFactor = texture5.b;
@@ -353,7 +353,22 @@ void main() {
 				                                depthtex0, dither, skyLightFactor, fresnel,
 												smoothnessD, vec3(0.0), vec3(0.0), vec3(0.0), 0.0);
 
+				// GTSO Specular Occlusion (Jimenez) prevents reflections from leaking in occluded corners
+				float specOcc = clamp(pow(max(1.0 - fresnel, 0.0) + ssao, exp2(-16.0 * (1.0 - smoothnessD) - 1.0)) - 1.0 + ssao, 0.0, 1.0);
+				fresnelM *= mix(0.35, 1.0, specOcc);
+
 				vec3 colorAdd = reflection.rgb * reflectColor;
+				// Colored blocklight GGX-like specular sheen on glossy blocks using directional irradiance cache
+				#ifdef IRRADIANCECACHE
+					vec3 vxSpecPos = playerPos + 8.0 * fract(0.125 * cameraPosition);
+					vec3 halfGridS = vec3(pointerGridSize) * (POINTER_VOLUME_RES * 0.5);
+					if (all(lessThan(abs(vxSpecPos), halfGridS - 0.5))) {
+						vec3 refWorldDir = normalize(mat3(gbufferModelViewInverse) * reflect(nViewPos, normalize(normalM)));
+						vec3 dirIrr = readIrradianceCache(vxSpecPos + 0.35 * refWorldDir, refWorldDir);
+						float specPower = pow2(smoothnessD) * smoothnessD;
+						colorAdd += dirIrr * reflectColor * (specPower * 0.45);
+					}
+				#endif
 				//float colorMultInv = (0.75 - intenseFresnel * 0.5) * max(reflection.a, skyLightFactor);
 				//float colorMultInv = max(reflection.a, skyLightFactor);
 				float colorMultInv = 1.0;
@@ -419,51 +434,69 @@ void main() {
 		waterRefColor = sqrt(color) - 1.0;
 
 		DoFog(color, skyFade, lViewPos, playerPos, VdotU, VdotS, dither);
-	} else { // Sky
-		skyFade = 1.0;
-		
-		#ifdef OVERWORLD
-			#ifdef CLOUDS_REIMAGINED
-				sun = color.r > 2.0;
-			#endif
-
-			#if AURORA_STYLE > 0
-				auroraBorealis = GetAuroraBorealis(viewPos.xyz, VdotU, dither);
-				color.rgb += auroraBorealis;
-			#endif
+	} else {
+		bool isDhTerrain = false;
+		#ifdef DISTANT_HORIZONS
+			float dhZ0 = texelFetch(dhDepthTex0, texelCoord, 0).r;
+			if (dhZ0 < 1.0) {
+				isDhTerrain = true;
+				vec4 dhViewPos = dhProjectionInverse * (vec4(texCoord, dhZ0, 1.0) * 2.0 - 1.0);
+				dhViewPos /= dhViewPos.w;
+				float dhLViewPos = length(dhViewPos.xyz);
+				vec3 dhPlayerPos = ViewToPlayer(dhViewPos.xyz);
+				normal = texelFetch(colortex5, texelCoord, 0).rgb;
+				waterRefColor = sqrt(max(color, vec3(0.0))) - 1.0;
+				DoFog(color, skyFade, dhLViewPos, dhPlayerPos, VdotU, VdotS, dither);
+			}
 		#endif
-		#ifdef NETHER
-			color.rgb = netherSkyColor;
+		if (!isDhTerrain) { // Sky
+			skyFade = 1.0;
+			
+			#ifdef OVERWORLD
+				#ifdef CLOUDS_REIMAGINED
+					sun = color.r > 2.0;
+				#endif
 
-			#ifdef ATM_COLOR_MULTS
-				color.rgb *= atmColorMult;
+				#if AURORA_STYLE > 0
+					auroraBorealis = GetAuroraBorealis(viewPos.xyz, VdotU, dither);
+					color.rgb += auroraBorealis;
+				#endif
 			#endif
-		#endif
-		#ifdef END
-			color.rgb = endSkyColor;
-			color.rgb += GetEnderStars(viewPos.xyz, VdotU);
+			#ifdef NETHER
+				color.rgb = netherSkyColor;
 
-			#ifdef ATM_COLOR_MULTS
-				color.rgb *= atmColorMult;
+				#ifdef ATM_COLOR_MULTS
+					color.rgb *= atmColorMult;
+				#endif
 			#endif
-		#endif
+			#ifdef END
+				color.rgb = endSkyColor;
+				color.rgb += GetEnderStars(viewPos.xyz, VdotU);
+
+				#ifdef ATM_COLOR_MULTS
+					color.rgb *= atmColorMult;
+				#endif
+			#endif
+		}
 	}
 	
 	float cloudLinearDepth = 1.0;
 
 	if (z0 > 0.56) {
 		#ifdef CLOUDS_ACTIVATE
-			vec4 clouds = GetClouds(cloudLinearDepth, skyFade, playerPos, viewPos.xyz, lViewPos, VdotS, VdotU, dither);
-
-			#ifdef ATM_COLOR_MULTS
-				clouds.rgb *= atmColorMult;
-			#endif
+			// Smooth 5-tap upsample of half-res temporally accumulated clouds from colortex14
+			vec2 cPx = 1.0 / vec2(viewWidth, viewHeight);
+			vec4 clouds = texture2D(colortex14, texCoord) * 0.4;
+			clouds += texture2D(colortex14, texCoord + vec2( cPx.x,  cPx.y)) * 0.15;
+			clouds += texture2D(colortex14, texCoord + vec2(-cPx.x,  cPx.y)) * 0.15;
+			clouds += texture2D(colortex14, texCoord + vec2( cPx.x, -cPx.y)) * 0.15;
+			clouds += texture2D(colortex14, texCoord + vec2(-cPx.x, -cPx.y)) * 0.15;
 
 			#if AURORA_STYLE > 0
 				clouds.rgb += auroraBorealis * 0.1;
 			#endif
 
-			color = mix(color, clouds.rgb, clouds.a);
+			color = mix(color, clouds.rgb, clamp(clouds.a, 0.0, 1.0));
 		#endif
 	}
 

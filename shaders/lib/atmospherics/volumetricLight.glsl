@@ -40,11 +40,14 @@ vec4 GetVolumetricLight(inout vec3 color, inout float vlFactor, vec3 translucent
 		}
 
 		float VdotLM = max((VdotL + 1.0) / 2.0, 0.0);
+		// Henyey-Greenstein forward-scattering Mie phase for richer sun shafts
+		const float mieG = 0.55;
+		float miePhase = (1.0 - mieG * mieG) / (4.0 * 3.14159265 * pow(max(1.0 + mieG * mieG - 2.0 * mieG * VdotL, 0.05), 1.5));
 		float VdotUmax0 = max(VdotU, 0.0);
 		float VdotUM = mix(pow2(1.0 - VdotUmax0), 1.0, 0.5 * vlSceneIntensity);
 		      VdotUM = smoothstep1(VdotUM);
 			  VdotUM = pow(VdotUM, min(lViewPos / far, 1.0) * (3.0 - 2.0 * vlSceneIntensity));
-		vlMult *= mix(VdotUM * VdotLM, 0.5 + 0.5 * VdotLM, rainFactor2) * vlTime;
+		vlMult *= mix(VdotUM * (VdotLM * 0.75 + clamp(miePhase * 0.65, 0.0, 1.35)), 0.5 + 0.5 * VdotLM, rainFactor2) * vlTime;
 		vlMult *= mix(pow2(invNoonFactor) * 0.875 + 0.125, 1.0, max(vlSceneIntensity, rainFactor2));
 		vlMult *= mix(0.25, 1.0, max(sunVisibility, invRainFactor));
 
@@ -103,7 +106,7 @@ vec4 GetVolumetricLight(inout vec3 color, inout float vlFactor, vec3 translucent
 	vec3 viewRayUnit = nViewPos / max(-nViewPos.z, 0.0001);
 	vec3 playerOrigin = gbufferModelViewInverse[3].xyz;
 	vec3 playerRayDir = mat3(gbufferModelViewInverse) * viewRayUnit;
-	#ifdef REALTIME_SHADOWS
+	#if defined REALTIME_SHADOWS && !defined NETHER
 		vec4 shadowOrigin4 = shadowProjection * (shadowModelView * vec4(playerOrigin, 1.0));
 		float invShadowW = 1.0 / shadowOrigin4.w;
 		vec3 shadowOrigin = shadowOrigin4.xyz * invShadowW;
@@ -127,7 +130,7 @@ vec4 GetVolumetricLight(inout vec3 color, inout float vlFactor, vec3 translucent
 
 		float shadowSample = 1.0;
 		vec3 vlSample = vec3(1.0);
-		#ifdef REALTIME_SHADOWS
+		#if defined REALTIME_SHADOWS && !defined NETHER
 			vec3 wpos = shadowOrigin + currentDist * shadowRayDir;
 			float distb = length(wpos.xy);
 			float distortFactor = 1.0 - shadowMapBias + distb * shadowMapBias;
@@ -151,7 +154,7 @@ vec4 GetVolumetricLight(inout vec3 color, inout float vlFactor, vec3 translucent
 				blSample = getBlockLight(vxPos);
 			}
 		#endif
-		#ifdef REALTIME_SHADOWS
+		#if defined REALTIME_SHADOWS && !defined NETHER
 			vec2 spNDC = shadowPosition.xy * 2.0 - 1.0;
 			if (dot(spNDC, spNDC) < 1.0) {
 				shadowSample = texture2D(shadowtex0, shadowPosition.xy).x;
@@ -184,7 +187,7 @@ vec4 GetVolumetricLight(inout vec3 color, inout float vlFactor, vec3 translucent
 			}
 		#endif
 		if (currentDist > depth0)  {
-			#ifdef REALTIME_SHADOWS
+			#if defined REALTIME_SHADOWS && !defined NETHER
 				vlSample *= translucentMult;
 			#endif
 			#ifdef VOLUMETRIC_BLOCKLIGHT
@@ -195,7 +198,7 @@ vec4 GetVolumetricLight(inout vec3 color, inout float vlFactor, vec3 translucent
 			volumetricBlockLight += blSample * blSampleMult;
 		#endif
 
-		#ifdef REALTIME_SHADOWS
+		#if defined REALTIME_SHADOWS && !defined NETHER
 			#ifdef OVERWORLD
 				volumetricLight += vec4(vlSample, shadowSample) * sampleMult;
 			#elif defined END
@@ -203,65 +206,6 @@ vec4 GetVolumetricLight(inout vec3 color, inout float vlFactor, vec3 translucent
 			#endif
 		#endif
 	}
-
-	#if defined OVERWORLD && LIGHTSHAFT_BEHAVIOUR == 1 && defined REALTIME_SHADOWS
-		if (viewWidth + viewHeight - gl_FragCoord.x - gl_FragCoord.y < 1.5) {
-			if (frameCounter % int(0.06666 / frameTimeSmooth + 0.5) == 0) { // Change speed is not too different above 10 fps
-				int salsX = 5;
-				int salsY = 5;
-				vec2 viewM = 1.0 / vec2(salsX, salsY);
-				float salsSampleSum = 0.0;
-				int salsSampleCount = 0;
-				for (float i = 0.25; i < salsX; i++) {
-					for (float h = 0.45; h < salsY; h++) {
-						vec2 coord = 0.3 + 0.4 * viewM * vec2(i, h);
-						float salsSample = texture2D(shadowtex0, coord).x;
-						if (salsSample < 0.55) {
-							vec3 salsShadowNDC = vec3(coord, salsSample) * 2.0 - 1.0;
-							salsShadowNDC.z /= 0.2;
-								float distb = sqrt(salsShadowNDC.x * salsShadowNDC.x + salsShadowNDC.y * salsShadowNDC.y);
-								float distortFactor = 1.0 - shadowMapBias + distb * shadowMapBias;
-								salsShadowNDC.xy *= distortFactor;
-
-							vec4 salsShadowViewPos = shadowProjectionInverse * vec4(salsShadowNDC, 1.0);
-							salsShadowViewPos.xyz /= salsShadowViewPos.w;
-							salsSampleSum += (shadowModelViewInverse * vec4(salsShadowViewPos.xyz, 1.0)).y;
-							salsSampleCount++;
-						}
-					}
-				}
-
-				float salsCheck = salsSampleSum / salsSampleCount;
-				int reduceAmount = 2;
-				
-				int skyCheck = 0;
-				for (float i = 0.1; i < 1.0; i += 0.2) {
-					skyCheck += int(texelFetch(depthtex0, ivec2(view.x * i, view.y * 0.9), 0).x == 1.0);
-				}
-				if (skyCheck >= 4) {
-					salsCheck = 0.0;
-					reduceAmount = 3;
-				}
-
-				if (salsCheck > 7.0) {
-					vlFactor = min(vlFactor + OSIEBCA, 1.0);
-				} else {
-					vlFactor = max(vlFactor - OSIEBCA * reduceAmount, 0.0);
-				}
-			}
-		} else vlFactor = 0.0;
-
-		/*beginTextM(8, vec2(6, 10));
-		text.fgCol = vec4(1.0, 0.0, 0.0, 1.0);
-		printFloat(salsCheck);
-		endText(color);
-		
-		for (float i = 0.25; i < salsX; i++) {
-			for (float h = 0.45; h < salsY; h++) {
-				if (length(texCoord - (0.3 + 0.4 * viewM * vec2(i, h))) < 0.01) return vec4(1,0,1,1);
-			}
-		}*/
-	#endif
 
 	#ifdef OVERWORLD
 		volumetricLight.rgb *= vlMult * pow(vlColor, vec3(0.5 + 0.5 * mix(invNoonFactor, (1.0 + sunFactor), rainFactor)));

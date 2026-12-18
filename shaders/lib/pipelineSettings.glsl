@@ -13,10 +13,12 @@ const int colortex7Format = RGBA16F;		//*cloud map on gbuffers* & temporal filte
 const int colortex8Format = RGBA16F; // normal and depth data in prepare
 const int colortex9Format = R32UI; // integer depth for sorting
 const int colortex10Format = RGBA16F; // half-res raytraced lighting + 1-bounce GI
-const int colortex11Format = RGBA8; // temporal prev normal & history count
+const int colortex11Format = RGBA16F; // ASVGF-lite: octahedral prev normal (rg), history len (b), variance (a)
 const int shadowcolor0Format = RGBA16;
 const int shadowcolor1Format = RGBA16;
 const int colortex12Format = RGBA16F;		//previous frame lighting
+const int colortex13Format = RGBA16F;		//half-res volumetric light & linear depth
+const int colortex14Format = RGBA16F;		//half-res temporally upscaled volumetric clouds
 */
 
 const bool colortex0Clear = true;
@@ -35,6 +37,8 @@ const bool colortex7Clear = false;
 const bool colortex10Clear = false;
 const bool colortex11Clear = false;
 const bool colortex12Clear = false;
+const bool colortex13Clear = false;
+const bool colortex14Clear = false;
 
 const int noiseTextureResolution = 128;
 

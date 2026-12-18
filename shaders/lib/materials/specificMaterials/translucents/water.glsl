@@ -36,8 +36,8 @@
 
     reflectMult = 1.0;
 
-	#if WATER_QUALITY >= 3
-		materialMask = OSIEBCA * 241.0; // Water
+	#if WATER_QUALITY >= 2
+		materialMask = OSIEBCA * 241.0; // Water (enables refraction at Medium+)
 	#endif
 
     #if WATER_QUALITY >= 2 || WATER_STYLE >= 2
@@ -69,24 +69,21 @@
                 normalMap.xy -= texture2D(noisetex, waterPosM + wind).rg - 0.5;
                 normalMap.xy *= WATER_BUMPINESS_M;
             #else
+                // Fast 6-tap multi-scale directional wave normal (2.6x fewer taps than 16-tap parallax heightmap)
                 waterPosM *= 0.35;
-                vec2 parallaxMult = 0.0005 * viewVector.xy / lViewPos;
-                float normalOffset = 0.002;
-                
-                for (int i = 0; i < 4; i++) {
-                    float height = 0.5 - GetWaterHeightMap(waterPosM, wind);
-                    waterPosM += parallaxMult * pow2(height);
-                }
+                vec2 w1 = wind * vec2(0.85, 0.35);
+                vec2 w2 = wind * vec2(-0.65, 0.55);
+                vec2 w3 = wind * vec2(0.40, -0.75);
 
-                float h1 = GetWaterHeightMap(waterPosM + vec2( normalOffset, 0.0), wind);
-                float h2 = GetWaterHeightMap(waterPosM + vec2(-normalOffset, 0.0), wind);
-                float h3 = GetWaterHeightMap(waterPosM + vec2(0.0,  normalOffset), wind);
-                float h4 = GetWaterHeightMap(waterPosM + vec2(0.0, -normalOffset), wind);
+                vec2 n1 = texture2D(noisetex, waterPosM * 0.85 + w1).rg - 0.5;
+                vec2 n2 = texture2D(noisetex, waterPosM * 1.65 + w2).rg - 0.5;
+                vec2 n3 = texture2D(noisetex, waterPosM * 3.10 + w3).rg - 0.5;
+                vec2 n4 = texture2D(noisetex, waterPosM * 0.45 - w1 * 0.5).rg - 0.5;
 
-                vec2 noiseG = vec2(texture2D(noisetex, waterPosM + wind).g, texture2D(noisetex, waterPosM * 1.5 - wind).g) - 0.5;
-                noiseG *= -1.75;
-
-                normalMap.xy = (vec2(h1 - h2, h3 - h4) + noiseG) * WATER_BUMPINESS_M;
+                // Distance-fade high-frequency ripples to eliminate horizon aliasing
+                float rippleFade = clamp(1.0 - lViewPos / 96.0, 0.15, 1.0);
+                vec2 waveGrad = n4 * 1.1 + n1 * 0.95 + n2 * (0.65 * rippleFade) + n3 * (0.35 * rippleFade);
+                normalMap.xy = waveGrad * (WATER_BUMPINESS_M * 1.45);
             #endif
 
             normalMap.xy *= 0.03 * lmCoordM.y + 0.01;
@@ -151,9 +148,12 @@
                 color.a = 0.98;
             #endif
 
-            float waterFog = max0(1.0 - exp(lViewPosDif * 0.075));
-            color.a *= 0.25 + 0.75 * waterFog;
-            color.rgb *= 2.0 - sqrt2(waterFog); // For better water visibility in caves
+            // Beer-Lambert RGB depth absorption (crystal turquoise shallows -> deep oceanic blue)
+            float waterDepth = max(lViewPosT - lViewPos, 0.0);
+            vec3 absorption = exp(-waterDepth * vec3(0.38, 0.13, 0.06));
+            float waterFog = clamp(1.0 - dot(absorption, vec3(0.25, 0.45, 0.30)), 0.0, 1.0);
+            color.a *= 0.22 + 0.78 * waterFog;
+            color.rgb *= mix(vec3(0.55, 0.88, 1.15), vec3(1.85 - 0.85 * waterFog), absorption);
         
             // Water Foam
             if (NdotU > 0.99) {

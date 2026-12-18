@@ -40,4 +40,47 @@
 		vec3 bt = vec3(b, s + n.y * n.y * a, -n.y);
 		return normalize(t * (cos(phi) * sinTheta) + bt * (sin(phi) * sinTheta) + n * cosTheta);
 	}
+
+	// Power-cosine lobe sampling around a guiding axis (used for MIS irradiance-guided GI)
+	vec3 samplePowerCosine(vec3 axis, float kappa, vec2 u) {
+		float phi = 6.28318530718 * u.x;
+		float cosAlpha = pow(max(1.0 - u.y, 1e-6), 1.0 / (kappa + 1.0));
+		float sinAlpha = sqrt(max(1.0 - cosAlpha * cosAlpha, 0.0));
+		float s = axis.z >= 0.0 ? 1.0 : -1.0;
+		float a = -1.0 / (s + axis.z);
+		float b = axis.x * axis.y * a;
+		vec3 t = vec3(1.0 + s * axis.x * axis.x * a, s * b, -s * axis.x);
+		vec3 bt = vec3(b, s + axis.y * axis.y * a, -axis.y);
+		return normalize(t * (cos(phi) * sinAlpha) + bt * (sin(phi) * sinAlpha) + axis * cosAlpha);
+	}
+
+	float pdfPowerCosine(vec3 dir, vec3 axis, float kappa) {
+		float cosAlpha = max(dot(dir, axis), 0.0);
+		return (kappa + 1.0) * 0.15915494309 * pow(cosAlpha, kappa);
+	}
+
+	// GGX microfacet half-vector importance sampling + NDF (used for MIS voxel glossy reflections)
+	vec3 sampleGGXHalfVector(vec3 n, float alpha, vec2 u) {
+		float a2 = alpha * alpha;
+		float phi = 6.28318530718 * u.x;
+		float cosTheta = sqrt(max((1.0 - u.y) / (1.0 + (a2 - 1.0) * u.y), 0.0));
+		float sinTheta = sqrt(max(1.0 - cosTheta * cosTheta, 0.0));
+		float s = n.z >= 0.0 ? 1.0 : -1.0;
+		float a = -1.0 / (s + n.z);
+		float b = n.x * n.y * a;
+		vec3 t = vec3(1.0 + s * n.x * n.x * a, s * b, -s * n.x);
+		vec3 bt = vec3(b, s + n.y * n.y * a, -n.y);
+		return normalize(t * (cos(phi) * sinTheta) + bt * (sin(phi) * sinTheta) + n * cosTheta);
+	}
+
+	float ggxNDF(float NdotH, float alpha) {
+		float a2 = alpha * alpha;
+		float denom = NdotH * NdotH * (a2 - 1.0) + 1.0;
+		return a2 / max(3.14159265359 * denom * denom, 1e-6);
+	}
+
+	// Veach MIS balance heuristic
+	float misBalanceHeuristic(float pdfA, float pdfB) {
+		return pdfA / max(pdfA + pdfB, 1e-6);
+	}
 #endif

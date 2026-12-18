@@ -26,7 +26,6 @@
   //#define CORRECT_CUBOID_OFFSETS
     #define BLOCKLIGHT_SOURCE_SIZE 0.1 //[0.0 0.02 0.05 0.1 0.2 0.3 0.5]
   //#define CLUMP_LIGHTS
-    #define BIG_LIGHTS
     #define VBL_NETHER_MULT 2.0 //[1.0 1.2 1.5 1.7 2.0 2.5 3.0 4.0]
     #define VBL_END_MULT 2.0 //[1.0 1.2 1.5 1.7 2.0 2.5 3.0 4.0]
     #define ADVANCED_LIGHT_TRACING 1 //[0 1]
@@ -103,6 +102,7 @@
     #define WORLD_OUTLINE_THICKNESS 1 //[1 2 3 4]
 
     #define AURORA_STYLE_DEFINE -1 //[-1 0 1 2]
+    #define ATMOSPHERE_MODE 1 //[0 1]
     #define AURORA_CONDITION 3 //[0 1 2 3 4]
     #define SUN_MOON_STYLE_DEFINE -1 //[-1 1 2]
     #define SUN_MOON_HORIZON
@@ -161,6 +161,7 @@
 
     #define SUN_ANGLE -1 //[-1 0 -20 -30 -40]
 
+    #define TONEMAP_OPERATOR 1 //[0 1 2]
     #define T_EXPOSURE 1.40 //[0.70 0.75 0.80 0.85 0.90 0.95 1.00 1.05 1.10 1.15 1.20 1.25 1.30 1.35 1.40 1.45 1.50 1.55 1.60 1.65 1.70 1.75 1.80 1.85 1.90 1.95 2.00 2.10 2.20 2.30 2.40 2.50 2.60 2.70 2.80]
     #define TM_WHITE_CURVE 2.0 //[1.0 1.1 1.2 1.3 1.4 1.5 1.6 1.7 1.8 1.9 2.0 2.1 2.2 2.3 2.4 2.5 2.6 2.7 2.8 2.9 3.0]
     #define T_LOWER_CURVE 1.20 //[0.40 0.45 0.50 0.55 0.60 0.65 0.70 0.75 0.80 0.85 0.90 0.95 1.00 1.05 1.10 1.15 1.20 1.25 1.30 1.35 1.40 1.45 1.50 1.55 1.60 1.65 1.70 1.75 1.80 1.85 1.90 1.95 2.00]

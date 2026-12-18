@@ -1,3 +1,7 @@
+#ifdef DISTANT_HORIZONS
+    uniform int dhRenderDistance;
+#endif
+
 #ifdef ATM_COLOR_MULTS
     #include "/lib/colors/colorMultipliers.glsl"
 #endif
@@ -10,8 +14,13 @@
     #endif
 
     void DoBorderFog(inout vec3 color, inout float skyFade, float lPlayerPosXZ, float VdotU, float VdotS, float dither) {
+        #ifdef DISTANT_HORIZONS
+            float borderDist = max(float(dhRenderDistance), far);
+        #else
+            float borderDist = far;
+        #endif
         #if defined OVERWORLD || defined END
-            float fog = lPlayerPosXZ / far;
+            float fog = lPlayerPosXZ / borderDist;
             fog *= fog;
             fog *= fog;
             fog *= fog;
@@ -19,7 +28,7 @@
             fog = 1.0 - exp(-3.0 * fog);
         #endif
         #ifdef NETHER
-            float fog = lPlayerPosXZ / far;
+            float fog = lPlayerPosXZ / borderDist;
             fog *= fog;
             fog *= fog;
             fog = 1.0 - exp(-8.0 * fog);
@@ -84,7 +93,13 @@
     }
 
     void DoAtmosphericFog(inout vec3 color, vec3 playerPos, float lViewPos, float VdotS) {
-        float fog = 1.0 - exp(-pow(lViewPos * (0.001 - 0.0007 * rainFactor), 2.0 - rainFactor2) * lViewPos);
+        #ifdef DISTANT_HORIZONS
+            // Gentle aerial perspective so DH mountains remain clearly visible with fog enabled
+            float atmViewPos = (lViewPos * 0.35) / (1.0 + lViewPos / 500.0);
+        #else
+            float atmViewPos = lViewPos;
+        #endif
+        float fog = 1.0 - exp(-pow(atmViewPos * (0.001 - 0.0007 * rainFactor), 2.0 - rainFactor2) * atmViewPos);
               fog *= ATM_FOG_MULT - 0.25 * invRainFactor;
         
         float altitudeFactorP = GetAtmFogAltitudeFactor(playerPos.y + cameraPosition.y);
@@ -104,7 +119,11 @@
         fog *= altitudeFactor * 0.9 + 0.1;
 
         if (fog > 0.0) {
-            fog = clamp(fog, 0.0, 1.0);
+            #ifdef DISTANT_HORIZONS
+                fog = clamp(fog, 0.0, 0.30);
+            #else
+                fog = clamp(fog, 0.0, 1.0);
+            #endif
 
             #ifdef OVERWORLD
                 float nightFogMult = 2.5 - 0.625 * pow2(pow2(altitudeFactorP));

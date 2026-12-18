@@ -86,6 +86,42 @@ void main() {
 		}
 	}
 
+	// Occlusion-masked 2-Bounce Irradiance Cache Feedback: diffuse only between open air cells
+	// (prevents light from ever leaking through 1-block-thick roofs or walls)
+	#if GI_STRENGTH > 0
+		#ifndef ACCURATE_RT
+			uvec4 selfVox = readVoxelVolume(iGlobalInvocationID, 1);
+			bool selfSolid = (selfVox.x != 0u) && ((selfVox.z & (1u << 29u)) == 0u);
+		#else
+			bool selfSolid = readVolumePointer(iGlobalInvocationID >> 1, 0) > 0;
+		#endif
+		if (!selfSolid) {
+			const ivec3 dirs[6] = ivec3[6](
+				ivec3( 1, 0, 0), ivec3(-1, 0, 0),
+				ivec3( 0, 1, 0), ivec3( 0,-1, 0),
+				ivec3( 0, 0, 1), ivec3( 0, 0,-1)
+			);
+			vec3 bounceAccum = vec3(0.0);
+			for (int d = 0; d < 6; d++) {
+				ivec3 nbVoxel = clamp(iGlobalInvocationID + dirs[d], ivec3(0), totalSize - 1);
+				#ifndef ACCURATE_RT
+					uvec4 nbVox = readVoxelVolume(nbVoxel, 1);
+					bool nbSolid = (nbVox.x != 0u) && ((nbVox.z & (1u << 29u)) == 0u);
+				#else
+					bool nbSolid = readVolumePointer(nbVoxel >> 1, 0) > 0;
+				#endif
+				if (!nbSolid) {
+					ivec3 nbOld = clamp(oldCacheCoord + dirs[d], ivec3(0), totalSize - 1);
+					bounceAccum += readIrradianceCache(nbOld, 6).rgb;
+				}
+			}
+			vec4 indirectBounce = vec4(bounceAccum * (0.028 * float(GI_STRENGTH) * 0.25), 0.0);
+			for (int k = 0; k < 7; k++) {
+				irrCacheData[k] += indirectBounce;
+			}
+		}
+	#endif
+
 	float lightLen = max(max(irrCacheData[6].x, irrCacheData[6].y), irrCacheData[6].z);
 	float scale = 3.0 * log(lightLen * (1.0 / 3.0) + 1.0) / (lightLen + 0.0001);
 	bool canBlend = (camOffset == ivec3(0));

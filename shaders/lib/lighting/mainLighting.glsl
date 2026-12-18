@@ -14,6 +14,10 @@ uniform float darknessLightFactor;
     #include "/lib/lighting/shadowSampling.glsl"
 #endif
 
+#if defined OVERWORLD && defined GBUFFERS_TERRAIN && defined REALTIME_SHADOWS
+    #include "/lib/atmospherics/caustics.glsl"
+#endif
+
 #include "/lib/vx/getLighting.glsl"
 #include "/lib/vx/voxelMapping.glsl"
 
@@ -203,9 +207,19 @@ void DoLighting(inout vec4 color, inout vec3 shadowMult, vec3 playerPos, vec3 vi
                         }
                     #endif
                     shadowMult *= GetShadow(shadowPos, lightmap.y, offset, leaves);
+
+                    // Shadow-masked projected water caustics on sunlit underwater terrain
+                    #if defined OVERWORLD && defined GBUFFERS_TERRAIN
+                        if (shadowMult.b > 0.01 && (isEyeInWater == 1 || shadowMult.b > shadowMult.r * 1.12)) {
+                            vec3 worldLightDir = normalize(mat3(gbufferModelViewInverse) * lightVec);
+                            float caustics = GetWaterCaustics(playerPos + cameraPosition, worldLightDir);
+                            float causticFade = clamp(1.0 - lViewPos / 96.0, 0.0, 1.0);
+                            shadowMult *= 1.0 + caustics * causticFade * max(NdotUmax0, 0.25);
+                        }
+                    #endif
                     }
 
-                    float shadowSmooth = 16.0;
+                    float shadowSmooth = 36.0;
                     if (shadowLength < shadowSmooth) {
                         float shadowMixer = max0(shadowLength / shadowSmooth);
                         
@@ -420,16 +434,6 @@ void DoLighting(inout vec4 color, inout vec3 shadowMult, vec3 playerPos, vec3 vi
     } else {
         blockLighting = blocklightCol * 5.0;
     }
-    #endif
-
-    #if ADVANCED_LIGHT_TRACING > 0 && defined GI
-    vec3 giLighting = vec3(0);
-    if (isInRange(vxPos)) {
-        giLighting = getGI(vxPos, worldNormal, mat, true);
-        giLighting *= clamp(shadowLength / 8.0, 0, 1);
-    }
-    #else
-        #define giLighting 0
     #endif
 
     vec3 sceneLighting = shadowLighting * shadowMult + ambientColor * ambientMult;

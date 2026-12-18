@@ -673,6 +673,10 @@
 				float maxC = max(max(rayHit.rayColor.r, rayHit.rayColor.g), max(rayHit.rayColor.b, 0.001));
 				return (rayHit.rayColor.rgb / sqrt(maxC)) * clamp(4.0 - 4.0 * rayHit.rayColor.a, 0.0, 1.0);
 			}
+			// Reject non-emissive solid occluders immediately (zero roof/wall leakage),
+			// while allowing rays to hit any face of the emitter block itself even when CORRECT_CUBOID_OFFSETS is off
+			bool hitEmissive = (rayHit.triId >= 0) && (((tris[rayHit.triId].matBools >> 17u) & 1u) != 0u);
+			if (!hitEmissive) return vec3(0.0);
 			vec3 dist = abs(targetPos - rayHit.pos) / (max(targetHalfSize, vec3(0.5)) + 0.02);
 			if (max(max(dist.x, dist.y), dist.z) >= 1.0) return vec3(0.0);
 			if (rayHit.transColor.a < 0.1) return vec3(1.0);

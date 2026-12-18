@@ -1,11 +1,67 @@
 #include "/lib/materials/lightColorSettings.glsl"
 
+// ---- Hostdesk monitors (patch v2) ----------------------------------------------------------------------------
+// block.properties maps every hostdesk:monitor (hue, light) state to 1300 + 16*hue + light. The level and colour
+// are read from the ID: no texture sampling (the old generic-1234 route sampled the block atlas at the screen
+// quad's UVs, which is where the yellow/white flicker came from) and no lightmap guess (which made dark-mode
+// pages glow as bright as white ones).
+#define HOSTDESK_FIRST 1300
+#define HOSTDESK_LAST 1571
+bool hostdeskMonitor(int mat) {
+	return mat >= HOSTDESK_FIRST && mat <= HOSTDESK_LAST;
+}
+bool hostdeskStatusLamp(int mat) {
+	return mat >= 1572 && mat <= 1575;
+}
+bool hostdeskStation(int mat) {
+	return mat == 1576;
+}
+int hostdeskLevel(int mat) {
+	if (mat == 1572) return 3;  // status_lamp idle
+	if (mat == 1573) return 12; // status_lamp working
+	if (mat == 1574) return 10; // status_lamp waiting
+	if (mat == 1575) return 15; // status_lamp error
+	if (mat == 1576) return 4;  // computer / terminal / browser
+	return (mat - HOSTDESK_FIRST) % 16;
+}
+vec3 hostdeskColor(int mat) {
+	if (mat == 1572) return vec3(0.295, 0.876, 0.450); // status_lamp idle (green)
+	if (mat == 1573) return vec3(1.000, 0.701, 0.215); // status_lamp working (amber)
+	if (mat == 1574) return vec3(0.317, 0.736, 1.000); // status_lamp waiting (cyan-blue)
+	if (mat == 1575) return vec3(0.987, 0.300, 0.325); // status_lamp error (red)
+	if (mat == 1576) return vec3(0.450, 0.650, 0.850); // station soft LED glow
+	const vec3 hues[17] = vec3[17](
+		vec3(0.94, 0.96, 1.00),
+		vec3(1.000, 0.200, 0.200),
+		vec3(1.000, 0.500, 0.200),
+		vec3(1.000, 0.800, 0.200),
+		vec3(0.900, 1.000, 0.200),
+		vec3(0.600, 1.000, 0.200),
+		vec3(0.300, 1.000, 0.200),
+		vec3(0.200, 1.000, 0.400),
+		vec3(0.200, 1.000, 0.700),
+		vec3(0.200, 1.000, 1.000),
+		vec3(0.200, 0.700, 1.000),
+		vec3(0.200, 0.400, 1.000),
+		vec3(0.300, 0.200, 1.000),
+		vec3(0.600, 0.200, 1.000),
+		vec3(0.900, 0.200, 1.000),
+		vec3(1.000, 0.200, 0.800),
+		vec3(1.000, 0.200, 0.500)
+	);
+	int idx = clamp((mat - HOSTDESK_FIRST) / 16, 0, 16);
+	vec3 c = hues[idx];
+	// Boost chromatic richness under AgX tonemapping for colored screen sections (hue 1..16)
+	return idx > 0 ? pow(c, vec3(1.35)) : c;
+}
+
 bool getEntity(int mat) {
 	return (mat / 10000 == 5);
 }
 
 bool getNoTrace(int mat) {
 	return (
+		hostdeskMonitor(mat) || // thin screen panels never block rays
 		mat == 1234 ||
 		mat == 1235 ||
 		mat == 10072 ||
@@ -89,6 +145,8 @@ bool getAlphaTest(int mat) {
 
 bool getEmissive(int mat) {
 	return (
+		(hostdeskMonitor(mat) && hostdeskLevel(mat) > 0) || // Hostdesk screen with light
+		hostdeskStatusLamp(mat) || hostdeskStation(mat) || // Hostdesk status lamp & station blocks
 		mat == 1234  || // generic light source
 		mat == 1235  || // generic light source (fallback colour)
 		mat == 10024 || // brewing stand
@@ -184,6 +242,7 @@ bool getEmissive(int mat) {
 }
 vec3 getLightCol(int mat) {
 	vec3 lightcol = vec3(0);
+	if (hostdeskMonitor(mat) || hostdeskStatusLamp(mat) || hostdeskStation(mat)) return hostdeskColor(mat);
 		switch (mat) {
 		case 1235: // fallback with hardcoded colour
 		case 10999:
@@ -535,6 +594,7 @@ vec3 getLightCol(int mat) {
 
 int getLightLevel(int mat) {
 	int lightlevel = 0;
+	if (hostdeskMonitor(mat) || hostdeskStatusLamp(mat) || hostdeskStation(mat)) return int(1.6 * float(hostdeskLevel(mat)) + 0.5); // same scale as 24 * lmCoord.x
 	switch (mat) {
 		case 1234:
 		case 1235:

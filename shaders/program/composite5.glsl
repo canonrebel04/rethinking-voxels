@@ -57,12 +57,71 @@ float ph = 1.0 / viewHeight;
 #endif
 
 //Common Functions//
+// AgX Filmic Tonemapper (Troy Sobotka) - preserves colored torch/lava/portal saturation without neon clipping
+vec3 agxDefaultContrastApprox(vec3 x) {
+	vec3 x2 = x * x;
+	vec3 x4 = x2 * x2;
+	return + 15.5     * x4 * x2
+	       - 40.14    * x4 * x
+	       + 31.96    * x4
+	       - 6.868    * x2 * x
+	       + 0.4298   * x2
+	       + 0.1191   * x
+	       - 0.00232;
+}
+
+void DoAgXTonemap(inout vec3 color) {
+	color = max(color * T_EXPOSURE * 0.95, vec3(0.0));
+	const mat3 agxMat = mat3(
+		0.842479062253094, 0.0423282422610123, 0.0423756549057051,
+		0.0784335999999992, 0.878468636469772, 0.0784336,
+		0.0792237451477643, 0.0791661274605434, 0.879142973793104
+	);
+	const mat3 agxMatInv = mat3(
+		 1.19687900512017,  -0.0528968517574562, -0.0529716355144438,
+		-0.0980208811401368, 1.15190312990417,   -0.0980434501171241,
+		-0.0990297440797205,-0.0989611768448433,  1.15107367264116
+	);
+	const float minEv = -12.47393;
+	const float maxEv =   4.026069;
+	vec3 val = agxMat * color;
+	val = clamp(log2(max(val, vec3(1e-6))), minEv, maxEv);
+	val = (val - minEv) / (maxEv - minEv);
+	val = agxDefaultContrastApprox(val);
+	val = clamp(agxMatInv * val, vec3(0.0), vec3(1.0));
+	// Gentle shadow-preserving curve (AgX already outputs display-encoded sRGB)
+	color = pow(val, mix(vec3(0.92), vec3(T_UPPER_CURVE * 0.82), sqrt(val)));
+}
+
+void DoPBRNeutralTonemap(inout vec3 color) {
+	color = max(color * T_EXPOSURE, vec3(0.0));
+	const float startCompression = 0.8 - 0.04;
+	const float desaturation = 0.15;
+	float x = min(color.r, min(color.g, color.b));
+	float offset = x < 0.08 ? x - 6.25 * x * x : 0.04;
+	color -= offset;
+	float peak = max(color.r, max(color.g, color.b));
+	if (peak >= startCompression) {
+		float d = 1.0 - startCompression;
+		float newPeak = 1.0 - d * d / (peak + d - startCompression);
+		color *= newPeak / peak;
+		float g = 1.0 - 1.0 / (desaturation * (peak - newPeak) + 1.0);
+		color = mix(color, vec3(newPeak), g);
+	}
+	color = pow(clamp(color, vec3(0.0), vec3(1.0)), vec3(1.0 / 2.2));
+}
+
 void DoBSLTonemap(inout vec3 color) {
-	color = T_EXPOSURE * color;
-	color = color / pow(pow(color, vec3(TM_WHITE_CURVE)) + 1.0, vec3(1.0 / TM_WHITE_CURVE));
-	color = pow(color, mix(vec3(T_LOWER_CURVE), vec3(T_UPPER_CURVE), sqrt(color)));
-	
-	color = pow(color, vec3(1.0 / 2.2));
+	#if TONEMAP_OPERATOR == 1
+		DoAgXTonemap(color);
+	#elif TONEMAP_OPERATOR == 2
+		DoPBRNeutralTonemap(color);
+	#else
+		color = T_EXPOSURE * color;
+		color = color / pow(pow(color, vec3(TM_WHITE_CURVE)) + 1.0, vec3(1.0 / TM_WHITE_CURVE));
+		color = pow(color, mix(vec3(T_LOWER_CURVE), vec3(T_UPPER_CURVE), sqrt(color)));
+		color = pow(color, vec3(1.0 / 2.2));
+	#endif
 }
 
 void DoBSLColorSaturation(inout vec3 color) {

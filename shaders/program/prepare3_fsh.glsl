@@ -65,10 +65,11 @@ void main() {
 		vec3 vxPlayerPos = 8.0 * fract(0.125 * cameraPosition) + gbufferModelViewInverse[3].xyz;
 		ray_hit_t rayHit;
 		#ifdef ACCURATE_RT
-			rayHit = betterRayTrace(vxPlayerPos + normalize(dir.xyz), dir.xyz, blockAtlas);
+			rayHit = betterRayTrace(vxPlayerPos + 0.05 * normalize(dir.xyz), dir.xyz, blockAtlas, false);
 		#else
 			rayHit = raytrace(vxPlayerPos, dir.xyz, blockAtlas);
 		#endif
+		if (dot(rayHit.normal, dir.xyz) > 0.0) rayHit.normal = -rayHit.normal;
 		normalDepthData.xyz = rayHit.normal;
 		vec4 hitScreenPos = gbufferProjection * (gbufferModelView * vec4(rayHit.pos - vxPlayerPos, 1));
 		normalDepthData.w = -hitScreenPos.z / hitScreenPos.w;

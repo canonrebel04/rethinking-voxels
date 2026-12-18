@@ -179,9 +179,16 @@ void main() {
 		CoatTextures(color.rgb, noiseFactor, playerPos);
 	#endif
 
-	DoLighting(color, shadowMult, playerPos, viewPos, lViewPos, normalM, lmCoordM,
-	           noSmoothLighting, noDirectionalShading, false, false,
-			   0, smoothnessG, highlightMult, emission, blockEntityId);
+	// Hostdesk monitor screens are drawn as block-entity quads (1300..1571). Convert sRGB -> linear HDR and
+	// compensate for T_EXPOSURE so AgX/BSL tonemapping reproduces crisp, true-color screens without bloom blowup.
+	if (blockEntityId >= 1300 && blockEntityId <= 1571) { // Hostdesk monitor
+		color.rgb = pow(max(color.rgb, vec3(0.0)), vec3(2.2)) * (0.68 / max(T_EXPOSURE, 0.5));
+		materialMask = OSIEBCA * 254.0; // No SSAO, No TAA
+	} else {
+		DoLighting(color, shadowMult, playerPos, viewPos, lViewPos, normalM, lmCoordM,
+		           noSmoothLighting, noDirectionalShading, false, false,
+				   0, smoothnessG, highlightMult, emission, blockEntityId);
+	}
 
 	/* DRAWBUFFERS:015 */
 	gl_FragData[0] = color;

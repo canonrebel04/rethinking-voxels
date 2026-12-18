@@ -118,8 +118,10 @@ vec4 GetVolumetricClouds(float cloudAltitude, float distanceThreshold, inout flo
             cLightPos += gradientNoise * cLightPosAdd;
             light -= texture2D(colortex3, GetRoundedCloudCoord(cLightPos.xz)).r * cloudShadingM;
 
-            float VdotSM1 = max0(sunVisibility > 0.5 ? VdotS : - VdotS);
-            float VdotSM2 = VdotSM1 * shadowTime * 0.25;
+            // Dual-lobe Henyey-Greenstein silver lining & multi-scatter powder effect
+            float VdotSM1 = max0(sunVisibility > 0.5 ? VdotS : -VdotS);
+            float silverLining = pow(VdotSM1, 6.0) * shadowTime * (1.0 - rainFactor * 0.8) * 0.55;
+            float VdotSM2 = VdotSM1 * shadowTime * 0.25 + silverLining;
                   VdotSM2 += 0.5 * cloudShading + 0.08;
             cloudShading = VdotSM2 * light * lightMult;
             

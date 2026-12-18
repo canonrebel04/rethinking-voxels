@@ -13,6 +13,7 @@ in vec2 texCoord;
 in vec4 glColor;
 
 //Uniforms//
+uniform int blockEntityId;
 uniform sampler2D gtexture;
 
 //Pipeline Constants//
@@ -33,8 +34,13 @@ void main() {
 		}
 	#endif
 
-	color.rgb = pow1_5(color.rgb);
-	color.rgb *= pow2(1.0 + color.b + 0.5 * color.g) * 1.5;
+	if (blockEntityId >= 1300 && blockEntityId <= 1571) {
+		// Hostdesk monitor screen drawn on RenderType.eyes (screenSafe=on): linearize without spider-eye 9x blowup
+		color.rgb = pow(max(color.rgb, vec3(0.0)), vec3(2.2)) * (0.68 / max(T_EXPOSURE, 0.5));
+	} else {
+		color.rgb = pow1_5(color.rgb);
+		color.rgb *= pow2(1.0 + color.b + 0.5 * color.g) * 1.5;
+	}
 
 	/* DRAWBUFFERS:0 */
 	gl_FragData[0] = color;

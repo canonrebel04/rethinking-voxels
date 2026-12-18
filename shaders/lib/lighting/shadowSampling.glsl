@@ -37,52 +37,52 @@ float InterleavedGradientNoise() {
     #endif
 }
 
-vec2 offsetDist(float x, int s) {
-    float n = fract(x * 1.414) * 3.1415;
-    return vec2(cos(n), sin(n)) * 1.4 * x / s;
-}
+// Fixed rotated-grid Poisson/RGSS hardware PCF offsets (rock-still, razor-sharp, zero wobble & zero motion jaggies)
+const vec2 shadowRGSS4[4] = vec2[4](
+    vec2( 0.375,  0.125),
+    vec2(-0.125,  0.375),
+    vec2(-0.375, -0.125),
+    vec2( 0.125, -0.375)
+);
+
+const vec2 shadowDisk8[8] = vec2[8](
+    vec2( 0.25,  0.08), vec2(-0.08,  0.25),
+    vec2(-0.25, -0.08), vec2( 0.08, -0.25),
+    vec2( 0.52, -0.28), vec2( 0.28,  0.52),
+    vec2(-0.52,  0.28), vec2(-0.28, -0.52)
+);
 
 vec3 SampleTAAFilteredShadow(vec3 shadowPos, float offset, bool leaves, float colorMult, float colorPow) {
     vec3 shadow = vec3(0.0);
-    float gradientNoise = InterleavedGradientNoise();
-
-    #if !defined GBUFFERS_ENTITIES && !defined GBUFFERS_HAND && !defined GBUFFERS_TEXTURED
-        int shadowSamples = 2;
-        offset *= 1.3875;
-    #else
-        int shadowSamples = 4;
-        offset *= 0.69375;
-    #endif
-    
-    #if SHADOW_QUALITY == 1
-        shadowSamples /= 2;
-    #elif SHADOW_QUALITY == 4
-        shadowSamples *= 2;
-    #elif SHADOW_QUALITY == 5
-        shadowSamples *= 6;
-    #endif
-    
+    // Keep shadow edges crisp & sharp (hardware 2x2 PCF already smooths sub-texel edges cleanly)
+    float radius = offset * 0.65;
     float shadowPosZM = shadowPos.z;
-    for (int i = 0; i < shadowSamples; i++) {
-        vec2 offset2 = offsetDist(gradientNoise + i, shadowSamples) * offset;
-        if (leaves) shadowPosZM = shadowPos.z - 0.12 * offset * (gradientNoise + i) / shadowSamples;
-        shadow += SampleBasicShadow(vec3(shadowPos.st + offset2, shadowPosZM), colorMult, colorPow);
-        shadow += SampleBasicShadow(vec3(shadowPos.st - offset2, shadowPosZM), colorMult, colorPow);
-    }
-    
-    shadow /= shadowSamples * 2.0;
 
-    return shadow;
+    #if SHADOW_QUALITY == 1
+        return SampleBasicShadow(shadowPos, colorMult, colorPow);
+    #elif SHADOW_QUALITY <= 3
+        for (int i = 0; i < 4; i++) {
+            if (leaves) shadowPosZM = shadowPos.z - 0.08 * offset * (float(i) + 0.5) * 0.25;
+            shadow += SampleBasicShadow(vec3(shadowPos.st + shadowRGSS4[i] * radius, shadowPosZM), colorMult, colorPow);
+        }
+        return shadow * 0.25;
+    #else
+        for (int i = 0; i < 8; i++) {
+            if (leaves) shadowPosZM = shadowPos.z - 0.08 * offset * (float(i) + 0.5) * 0.125;
+            shadow += SampleBasicShadow(vec3(shadowPos.st + shadowDisk8[i] * radius, shadowPosZM), colorMult, colorPow);
+        }
+        return shadow * 0.125;
+    #endif
 }
 
 vec3 GetShadow(vec3 shadowPos, float lightmapY, float offset, bool leaves) {
     #if !defined ENTITY_SHADOWS && defined GBUFFERS_BLOCK
-        offset *= 4.0;
+        offset *= 3.0;
     #else
         #ifdef OVERWORLD
-            offset *= 1.0 + rainFactor2 * 3.0;
+            offset *= 1.0 + rainFactor2 * 2.0;
         #else
-            offset *= 8.0;
+            offset *= 4.0;
         #endif
     #endif
 

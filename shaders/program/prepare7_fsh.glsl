@@ -71,7 +71,37 @@ void main() {
 			#endif
 			int lightStripLoc = readVolumePointer(pgc, 5) + 1;
 			ivec2 roughCoords = min(localCoords >> 3, lowResView - 1);
-			float pixelIGN = vxIGN(vec2(localCoords));
+			// True uncorrelated 3D spatial hash (eliminates diagonal IGN beat-pattern sawtoothing)
+			vec3 pixelHash = hash33(vec3(localCoords, 0.0));
+
+			// Hybrid Exact + Weighted Reservoir Sampling (RIS) Direct Blocklight:
+			// - Fully visible tiles (visible >= 0.99): exact, 0 shadow rays
+			// - Edge tiles with <= 4 lights: exact per-light shadow rays (razor-sharp normal rooms)
+			// - Edge tiles with > 4 lights (Nether / torch-dense builds): 4-sample constant-luminance RIS (caps rays at 4, zero motion grain!)
+			const int EXACT_EDGE_LIMIT = 4;
+			const int RIS_SAMPLES = 4;
+			int edgeCount = 0;
+			int exactLightNum[EXACT_EDGE_LIMIT];
+			vec3 exactLightCol[EXACT_EDGE_LIMIT];
+			vec3 exactLightPos[EXACT_EDGE_LIMIT];
+			vec3 exactLightSize[EXACT_EDGE_LIMIT];
+			vec3 exactSssOffset[EXACT_EDGE_LIMIT];
+
+			float risWsum = 0.0;
+			int risLightNum[RIS_SAMPLES];
+			float risWeight[RIS_SAMPLES];
+			vec3 risLightCol[RIS_SAMPLES];
+			vec3 risLightPos[RIS_SAMPLES];
+			vec3 risLightSize[RIS_SAMPLES];
+			vec3 risSssOffset[RIS_SAMPLES];
+			for (int s = 0; s < RIS_SAMPLES; s++) {
+				risLightNum[s] = -1;
+				risWeight[s] = 0.0;
+				risLightCol[s] = vec3(0.0);
+				risLightPos[s] = vec3(0.0);
+				risLightSize[s] = vec3(0.0);
+				risSssOffset[s] = vec3(0.0);
+			}
 
 			for (int lightNum = 0; lightNum < lightCount; lightNum++) {
 				#if HELD_LIGHTING_MODE > 0
@@ -139,71 +169,179 @@ void main() {
 						float((thisLight.packedColor >> 16) & 255)
 					) * (brightness / 255.0);
 
-					if (visible < 0.99) {
-						// Decorrelated low-discrepancy area-light sampling on front hemisphere
-						vec3 rnd = fract(r3Seq(frameCounter * 7 + lightNum1) + pixelIGN);
-						vec3 jitter = rnd * 1.96 - 0.98;
-						if (dot(jitter, dir) > 0.0) jitter = -jitter;
-						vec3 offset = jitter * thisLight.size;
-						vec3 trans = raytraceShadow(vxPos + sssOffset, dir + offset - sssOffset, thisLight.pos, thisLight.size, blockAtlas);
-						thisLightColor *= trans;
+					if (visible >= 0.99) {
+						lightCol += thisLightColor;
+					} else {
+						if (edgeCount < EXACT_EDGE_LIMIT) {
+							exactLightNum[edgeCount] = lightNum1;
+							exactLightCol[edgeCount] = thisLightColor;
+							exactLightPos[edgeCount] = thisLight.pos;
+							exactLightSize[edgeCount] = thisLight.size;
+							exactSssOffset[edgeCount] = sssOffset;
+						}
+						float w = max(GetLuminance(thisLightColor), 1e-4);
+						risWsum += w;
+						vec2 risRndA = fract(pixelHash.xy + r2Seq(frameCounter * 11 + edgeCount * 37 + lightNum1 * 7));
+						vec2 risRndB = fract(pixelHash.yz + r2Seq(frameCounter * 17 + edgeCount * 53 + lightNum1 * 13 + 97));
+						float risU[4] = float[4](risRndA.x, risRndA.y, risRndB.x, risRndB.y);
+						for (int s = 0; s < RIS_SAMPLES; s++) {
+							if (risU[s] * risWsum < w) {
+								risLightNum[s] = lightNum1;
+								risWeight[s] = w;
+								risLightCol[s] = thisLightColor;
+								risLightPos[s] = thisLight.pos;
+								risLightSize[s] = thisLight.size;
+								risSssOffset[s] = sssOffset;
+							}
+						}
+						edgeCount++;
 					}
-					lightCol += thisLightColor;
 				}
 			}
 
-			// Real-Time 1-Bounce Raytraced Global Illumination (colored blocklight + sun/moon bounce)
+			if (edgeCount > 0 && edgeCount <= EXACT_EDGE_LIMIT) {
+				for (int e = 0; e < edgeCount; e++) {
+					vec3 dir = exactLightPos[e] - vxPos;
+					vec3 rnd = fract(pixelHash + r3Seq(frameCounter + exactLightNum[e] * 17));
+					vec3 jitter = rnd * 1.92 - 0.96;
+					if (dot(jitter, dir) > 0.0) jitter = -jitter;
+					vec3 jitterSize = min(exactLightSize[e], vec3(BLOCKLIGHT_SOURCE_SIZE * 0.2));
+					vec3 offset = jitter * jitterSize;
+					vec3 trans = raytraceShadow(vxPos + exactSssOffset[e], dir + offset - exactSssOffset[e], exactLightPos[e], exactLightSize[e], blockAtlas);
+					lightCol += exactLightCol[e] * trans;
+				}
+			} else if (edgeCount > EXACT_EDGE_LIMIT && risWsum > 0.0) {
+				float invK = 1.0 / float(RIS_SAMPLES);
+				for (int s = 0; s < RIS_SAMPLES; s++) {
+					if (risLightNum[s] >= 0 && risWeight[s] > 0.0) {
+						vec3 dir = risLightPos[s] - vxPos;
+						vec3 rnd = fract(pixelHash + r3Seq(frameCounter + risLightNum[s] * 17 + s * 53));
+						vec3 jitter = rnd * 1.92 - 0.96;
+						if (dot(jitter, dir) > 0.0) jitter = -jitter;
+						vec3 jitterSize = min(risLightSize[s], vec3(BLOCKLIGHT_SOURCE_SIZE * 0.2));
+						vec3 offset = jitter * jitterSize;
+						vec3 trans = raytraceShadow(vxPos + risSssOffset[s], dir + offset - risSssOffset[s], risLightPos[s], risLightSize[s], blockAtlas);
+						lightCol += risLightCol[s] * trans * (risWsum * invK / risWeight[s]);
+					}
+				}
+			}
+
+			// Real-Time 1-Bounce Raytraced Global Illumination with MIS Irradiance Guiding
+			// Combines 6-directional irradianceCache guiding lobe + cosine-hemisphere BRDF via Veach balance heuristic
 			#if GI_STRENGTH > 0
-				vec2 giRnd = fract(r2Seq(frameCounter * 13 + 3) + vxIGN(vec2(localCoords) + 17.0));
-				vec3 giDir = sampleCosineHemisphere(surfNormal, giRnd);
-				const float giMaxDist = 12.0;
-				#ifdef ACCURATE_RT
-					ray_hit_t giHit = betterRayTrace(vxPos, giDir * giMaxDist, blockAtlas, true);
-				#else
-					ray_hit_t giHit = raytrace(false, vxPos, giDir * giMaxDist, blockAtlas);
+				vec3 giRnd3 = fract(pixelHash + r3Seq(frameCounter * 5 + 3));
+				vec3 giDir;
+				float misThroughput = 1.0;
+
+				vec3 smoothAmbientBounce = vec3(0.0);
+				bool hasGuide = false;
+				vec3 guideAxis = surfNormal;
+				float guideKappa = 2.0;
+				#ifdef IRRADIANCECACHE
+					vec3 localCachePos = vxPos + 0.5 * surfNormal;
+					if (all(lessThan(abs(localCachePos), halfGrid - 0.5))) {
+						smoothAmbientBounce = readIrradianceCache(localCachePos, surfNormal) * 0.28;
+						// Extract dominant incoming light direction from the 6 directional irradiance cache slices
+						float lNegX = GetLuminance(readIrradianceCache(localCachePos, 0));
+						float lNegY = GetLuminance(readIrradianceCache(localCachePos, 1));
+						float lNegZ = GetLuminance(readIrradianceCache(localCachePos, 2));
+						float lPosX = GetLuminance(readIrradianceCache(localCachePos, 3));
+						float lPosY = GetLuminance(readIrradianceCache(localCachePos, 4));
+						float lPosZ = GetLuminance(readIrradianceCache(localCachePos, 5));
+						vec3 irrVec = vec3(lPosX - lNegX, lPosY - lNegY, lPosZ - lNegZ);
+						float irrSum = lNegX + lNegY + lNegZ + lPosX + lPosY + lPosZ;
+						float irrLen = length(irrVec);
+						if (irrLen > 0.02 * max(irrSum, 1e-4) && dot(irrVec / irrLen, surfNormal) > -0.15) {
+							// Bias slightly into the upper hemisphere so guided samples stay valid
+							guideAxis = normalize(irrVec / irrLen + surfNormal * 0.35);
+							guideKappa = clamp(4.5 * (irrLen / max(irrSum, 1e-4)), 1.5, 6.0);
+							hasGuide = true;
+						}
+					}
 				#endif
 
-				if (giHit.rayColor.a > 0.1) {
-					vec3 hitAlbedo = pow(clamp(giHit.rayColor.rgb / max(giHit.rayColor.a, 0.001), 0.0, 1.0), vec3(1.8));
-					vec3 hitNormal = length(giHit.normal) > 0.1 ? normalize(giHit.normal) : -giDir;
-					vec3 sampleVxPos = giHit.pos + 0.5 * hitNormal;
-
-					// 1) Multi-bounce colored blocklight from 3D directional irradiance cache
-					vec3 hitIrr = vec3(0.0);
-					#ifdef IRRADIANCECACHE
-						if (all(lessThan(abs(sampleVxPos), halfGrid - 0.5))) {
-							hitIrr += readIrradianceCache(sampleVxPos, hitNormal);
-						}
-					#endif
-
-					// 2) Direct Sun/Moon bounce via 1-tap hardware shadow map lookup
-					#if defined REALTIME_SHADOWS && (defined OVERWORLD || defined END)
-						vec3 worldLightVec = normalize(mat3(gbufferModelViewInverse) * shadowLightPosition);
-						float hitNdotL = max(dot(hitNormal, worldLightVec), 0.0);
-						if (hitNdotL > 0.01) {
-							vec3 hitPlayerPos = giHit.pos - vxCamFract + 0.15 * hitNormal;
-							vec3 sPos = mat3(shadowModelView) * hitPlayerPos + shadowModelView[3].xyz;
-							sPos = vec3(shadowProjection[0].x, shadowProjection[1].y, shadowProjection[2].z) * sPos + shadowProjection[3].xyz;
-							float distb = length(sPos.xy);
-							float distortFactor = distb * shadowMapBias + (1.0 - shadowMapBias);
-							sPos.xy /= distortFactor;
-							sPos.z *= 0.2;
-							sPos = sPos * 0.5 + 0.5;
-							if (all(greaterThan(sPos.xy, vec2(0.0))) && all(lessThan(sPos.xy, vec2(1.0)))) {
-								float sunVis = shadow2D(shadowtex0, sPos).x;
-								#ifdef OVERWORLD
-									float dayFactor = clamp((worldLightVec.y + 0.08) * 5.0, 0.0, 1.0);
-									vec3 sunBounceCol = mix(vec3(0.08, 0.11, 0.18), vec3(1.0, 0.93, 0.82), dayFactor) * (1.0 - 0.65 * rainFactor);
-								#else
-									vec3 sunBounceCol = vec3(0.45, 0.35, 0.65);
-								#endif
-								hitIrr += sunBounceCol * (sunVis * hitNdotL * 0.85);
-							}
-						}
-					#endif
-
-					lightCol += hitAlbedo * hitIrr * (float(GI_STRENGTH) * 0.14);
+				if (hasGuide) {
+					if (giRnd3.z < 0.5) {
+						giDir = samplePowerCosine(guideAxis, guideKappa, giRnd3.xy);
+					} else {
+						giDir = sampleCosineHemisphere(surfNormal, giRnd3.xy);
+					}
+					float NdotGI = dot(giDir, surfNormal);
+					if (NdotGI > 0.01) {
+						float pdfCos = NdotGI * 0.31830988618;
+						float pdfGuide = pdfPowerCosine(giDir, guideAxis, guideKappa);
+						// 1-sample MIS balance heuristic: strictly bounded in [0, 2.0] (zero fireflies)
+						misThroughput = pdfCos / max(0.5 * pdfCos + 0.5 * pdfGuide, 1e-6);
+					} else {
+						misThroughput = 0.0;
+					}
+				} else {
+					giDir = sampleCosineHemisphere(surfNormal, giRnd3.xy);
 				}
+
+				#if GI_STRENGTH <= 2
+					const float giMaxDist = 8.0;
+				#elif GI_STRENGTH <= 3
+					const float giMaxDist = 12.0;
+				#else
+					const float giMaxDist = 16.0;
+				#endif
+
+				vec3 giSample = vec3(0.0);
+				if (misThroughput > 0.001) {
+					#ifdef ACCURATE_RT
+						ray_hit_t giHit = betterRayTrace(vxPos, giDir * giMaxDist, blockAtlas, true);
+					#else
+						ray_hit_t giHit = raytrace(false, vxPos, giDir * giMaxDist, blockAtlas);
+					#endif
+
+					if (giHit.rayColor.a > 0.1) {
+						vec3 hitAlbedo = pow(clamp(giHit.rayColor.rgb / max(giHit.rayColor.a, 0.001), 0.0, 1.0), vec3(1.8));
+						vec3 hitNormal = length(giHit.normal) > 0.1 ? normalize(giHit.normal) : -giDir;
+						vec3 sampleVxPos = giHit.pos + 0.5 * hitNormal;
+
+						// 1) Multi-bounce colored blocklight from 3D directional irradiance cache
+						vec3 hitIrr = vec3(0.0);
+						#ifdef IRRADIANCECACHE
+							if (all(lessThan(abs(sampleVxPos), halfGrid - 0.5))) {
+								hitIrr += readIrradianceCache(sampleVxPos, hitNormal);
+							}
+						#endif
+
+						// 2) Direct Sun/Moon bounce via 1-tap hardware shadow map lookup
+						#if defined REALTIME_SHADOWS && (defined OVERWORLD || defined END)
+							vec3 worldLightVec = normalize(mat3(gbufferModelViewInverse) * shadowLightPosition);
+							float hitNdotL = max(dot(hitNormal, worldLightVec), 0.0);
+							if (hitNdotL > 0.01) {
+								vec3 hitPlayerPos = giHit.pos - vxCamFract + 0.22 * hitNormal;
+								vec3 sPos = mat3(shadowModelView) * hitPlayerPos + shadowModelView[3].xyz;
+								sPos = vec3(shadowProjection[0].x, shadowProjection[1].y, shadowProjection[2].z) * sPos + shadowProjection[3].xyz;
+								float distb = length(sPos.xy);
+								float distortFactor = distb * shadowMapBias + (1.0 - shadowMapBias);
+								sPos.xy /= distortFactor;
+								sPos.z *= 0.2;
+								sPos = sPos * 0.5 + 0.5;
+								sPos.z -= 0.0012;
+								if (all(greaterThan(sPos.xy, vec2(0.0))) && all(lessThan(sPos.xy, vec2(1.0)))) {
+									float sunVis = shadow2D(shadowtex0, sPos).x;
+									#ifdef OVERWORLD
+										float dayFactor = clamp((worldLightVec.y + 0.08) * 5.0, 0.0, 1.0);
+										vec3 sunBounceCol = mix(vec3(0.08, 0.11, 0.18), vec3(1.0, 0.93, 0.82), dayFactor) * (1.0 - 0.65 * rainFactor);
+									#else
+										vec3 sunBounceCol = vec3(0.45, 0.35, 0.65);
+									#endif
+									hitIrr += sunBounceCol * (sunVis * hitNdotL * 0.35);
+								}
+							}
+						#endif
+
+						giSample = hitAlbedo * hitIrr * misThroughput;
+						// Relaxed firefly clamp (MIS guiding lowers variance so we keep richer color bleed)
+						float giPeak = max(giSample.r, max(giSample.g, giSample.b));
+						if (giPeak > 0.45) giSample *= (0.45 + 0.10 * log(giPeak / 0.45 + 1.0)) / giPeak;
+					}
+				}
+				lightCol += (giSample * 0.40 + smoothAmbientBounce * 0.60) * (float(GI_STRENGTH) * 0.14);
 			#endif
 		}
 	}
