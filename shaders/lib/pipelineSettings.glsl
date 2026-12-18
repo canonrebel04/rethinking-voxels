@@ -5,11 +5,8 @@ const int colortex2Format = RGBA16F;		//taa, previous depth
 const int colortex3Format = RGB8;			//*cloud map on deferred* & translucentMult & bloom & final color
 const int colortex4Format = RGBA8;			//volumetric cloud linear depth & volumetric light factor & normals in composite
 const int colortex5Format = RGBA8_SNORM;	//normalM & scene image for water reflections
-const int colortex6Format = R8;				//*cloud texture on gbuffers*
-#ifdef TEMPORAL_FILTER
-const int colortex6Format = R16;		    //previous depth
-const int colortex7Format = RGBA16F;		//*cloud map on gbuffers* & temporal filter
-#endif
+const int colortex6Format = R16;			//previous depth (TEMPORAL_FILTER)
+const int colortex7Format = RGBA16F;		//temporal reflection filter (TEMPORAL_FILTER)
 const int colortex8Format = RGBA16F; // normal and depth data in prepare
 const int colortex9Format = R32UI; // integer depth for sorting
 const int colortex10Format = RGBA16F; // half-res raytraced lighting + 1-bounce GI
@@ -28,10 +25,8 @@ const bool colortex2Clear = false;
 const bool colortex3Clear = true;
 const bool colortex4Clear = false;
 const bool colortex5Clear = false;
-#ifdef TEMPORAL_FILTER
 const bool colortex6Clear = false;
 const bool colortex7Clear = false;
-#endif
 // temporal voxel data such as flood fill
 
 const bool colortex10Clear = false;

@@ -23,6 +23,8 @@ uniform sampler2D blockAtlas;
 
 void main() {
 	#ifdef PER_BLOCK_LIGHT
+		/*RENDERTARGETS:3*/
+		gl_FragData[0] = vec4(0.0, 0.0, 0.0, 1.0);
 		return;
 	#endif
 	// Fast skip entire full-res shadow prepass when there are no nearby blocklights or held lights
@@ -62,6 +64,10 @@ void main() {
 					int lightStripLoc = readVolumePointer(pgc, 5) + 1;
 					if (lightCount > lightNum || lightNum >= 62) {
 						light_t thisLight;
+						thisLight.pos = vec3(0.0);
+						thisLight.size = vec3(0.0);
+						thisLight.packedColor = 0;
+						thisLight.brightnessMat = 0;
 						float maxRadius = 0.0;
 						if (lightNum < 62) {
 							thisLight = lights[readLightPointer(lightStripLoc + lightNum)];

@@ -12,6 +12,8 @@ layout(r32ui) uniform uimage2D colorimg9;
 
 void main() {
 	#ifdef PER_BLOCK_LIGHT
+		/*DRAWBUFFERS:3*/
+		gl_FragData[0] = vec4(0.0);
 		return;
 	#endif
 	float prevDepth = 1 - texelFetch(colortex2, ivec2(gl_FragCoord.xy), 0).w;

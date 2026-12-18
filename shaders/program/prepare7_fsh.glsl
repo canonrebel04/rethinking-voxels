@@ -114,6 +114,10 @@ void main() {
 				if (visible < 0.01) continue;
 
 				light_t thisLight;
+				thisLight.pos = vec3(0.0);
+				thisLight.size = vec3(0.0);
+				thisLight.packedColor = 0;
+				thisLight.brightnessMat = 0;
 				#if HELD_LIGHTING_MODE > 0
 					if (lightNum1 < 62) {
 						thisLight = lights[readLightPointer(lightStripLoc + lightNum)];

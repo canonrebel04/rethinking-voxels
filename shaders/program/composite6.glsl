@@ -51,13 +51,15 @@ void main() {
         DoTAA(color, temp, depth);
     #endif
 
-    /*DRAWBUFFERS:32*/
-	gl_FragData[0] = vec4(color, 1.0);
-    gl_FragData[1] = vec4(temp, 1.0 - depth);
-    
 	#ifdef TEMPORAL_FILTER
-        /*DRAWBUFFERS:326*/
-        gl_FragData[2] = vec4(depth, 0.0, 0.0, 1.0);
+		/*DRAWBUFFERS:326*/
+		gl_FragData[0] = vec4(color, 1.0);
+		gl_FragData[1] = vec4(temp, 1.0 - depth);
+		gl_FragData[2] = vec4(depth, 0.0, 0.0, 1.0);
+	#else
+		/*DRAWBUFFERS:32*/
+		gl_FragData[0] = vec4(color, 1.0);
+		gl_FragData[1] = vec4(temp, 1.0 - depth);
 	#endif
 }
 

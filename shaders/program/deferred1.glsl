@@ -505,14 +505,17 @@ void main() {
 			cloudLinearDepth = vlFactor;
 	#endif
 
-	/*DRAWBUFFERS:054*/
-    gl_FragData[0] = vec4(color, 1.0);
-	gl_FragData[1] = vec4(waterRefColor, 1.0 - skyFade);
-	gl_FragData[2] = vec4(normal * 0.5 + 0.5, cloudLinearDepth);
-
 	#ifdef TEMPORAL_FILTER
 		/*DRAWBUFFERS:0547*/
+		gl_FragData[0] = vec4(color, 1.0);
+		gl_FragData[1] = vec4(waterRefColor, 1.0 - skyFade);
+		gl_FragData[2] = vec4(normal * 0.5 + 0.5, cloudLinearDepth);
 		gl_FragData[3] = refToWrite;
+	#else
+		/*DRAWBUFFERS:054*/
+		gl_FragData[0] = vec4(color, 1.0);
+		gl_FragData[1] = vec4(waterRefColor, 1.0 - skyFade);
+		gl_FragData[2] = vec4(normal * 0.5 + 0.5, cloudLinearDepth);
 	#endif
 }
 

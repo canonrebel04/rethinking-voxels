@@ -27,6 +27,8 @@ const ivec2[8] offsets = ivec2[8](
 
 void main() {
 	#ifdef PER_BLOCK_LIGHT
+		/*RENDERTARGETS:8*/
+		gl_FragData[0] = vec4(0.0);
 		return;
 	#endif
 	vec4 normalDepthData = texelFetch(colortex8, ivec2(gl_FragCoord.xy), 0);

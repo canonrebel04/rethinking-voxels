@@ -14,6 +14,8 @@ uniform sampler2D colortex3;
 
 void main() {
 	#ifdef PER_BLOCK_LIGHT
+		/*RENDERTARGETS:3*/
+		gl_FragData[0] = vec4(0.0, 0.0, 0.0, 1.0);
 		return;
 	#endif
 	#if HELD_LIGHTING_MODE > 0
