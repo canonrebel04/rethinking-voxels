@@ -182,6 +182,8 @@ bool getEmissive(int mat) {
 #ifdef GLOWING_MINERAL_BLOCKS
 		mat == 10336 || // emerald block
 		mat == 10352 || // lapis block
+#endif
+#if defined GLOWING_MINERAL_BLOCKS || defined EMISSIVE_REDSTONE_BLOCK
 		mat == 10608 || // redstone block
 #endif
 		mat == 10332 || // amethyst buds
@@ -672,6 +674,8 @@ int getLightLevel(int mat) {
 		case 10352: // lapis block
 			lightlevel = BLOCK_BRIGHTNESS_LAPIS;
 			break;
+	#endif
+	#if defined GLOWING_MINERAL_BLOCKS || defined EMISSIVE_REDSTONE_BLOCK
 		case 10608: // redstone block
 			lightlevel = BLOCK_BRIGHTNESS_REDSTONE;
 			break;

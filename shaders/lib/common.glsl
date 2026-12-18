@@ -135,7 +135,7 @@
     #define GLOWING_ORES 0 //[0 1 2]
     //#define GLOWING_MINERAL_BLOCKS
     //#define FANCY_GLASS
-    //#define EMISSIVE_REDSTONE_BLOCK
+    #define EMISSIVE_REDSTONE_BLOCK
     //#define EMISSIVE_LAPIS_BLOCK
     #define GLOWING_AMETHYST 1 //[0 1 2]
 
