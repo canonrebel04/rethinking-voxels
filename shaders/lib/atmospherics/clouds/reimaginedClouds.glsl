@@ -103,7 +103,8 @@ vec4 GetVolumetricClouds(float cloudAltitude, float distanceThreshold, inout flo
                 }
             #endif
 
-            float cloudShading = 1.0 - (higherPlaneAltitude - tracePos.y) / cloudHeight;
+            float heightFrac = 1.0 - (higherPlaneAltitude - tracePos.y) / cloudHeight;
+            float cloudShading = heightFrac;
             float cloudShadingM = 1.0 - pow2(cloudShading);
 
             float gradientNoise = InterleavedGradientNoise();
@@ -121,11 +122,18 @@ vec4 GetVolumetricClouds(float cloudAltitude, float distanceThreshold, inout flo
             // Dual-lobe Henyey-Greenstein silver lining & multi-scatter powder effect
             float VdotSM1 = max0(sunVisibility > 0.5 ? VdotS : -VdotS);
             float silverLining = pow(VdotSM1, 6.0) * shadowTime * (1.0 - rainFactor * 0.8) * 0.55;
+            float opticalDepth = max(2.0 - light, 0.0);
+            float powder = 1.0 - exp(-2.0 * (0.35 + opticalDepth));
             float VdotSM2 = VdotSM1 * shadowTime * 0.25 + silverLining;
                   VdotSM2 += 0.5 * cloudShading + 0.08;
-            cloudShading = VdotSM2 * light * lightMult;
-            
-            vec3 colorSample = cloudAmbientColor + cloudLightColor * (0.07 + cloudShading);
+            cloudShading = VdotSM2 * light * lightMult * mix(1.0, powder * 1.35, 0.55);
+
+            float stormUnderside = mix(1.0, 0.45 + 0.55 * smoothstep(0.0, 0.7, heightFrac), rainFactor);
+            float sunsetFactor = invNoonFactor * (1.0 - nightFactor) * invRainFactor;
+            float horizonRim = (1.0 - smoothstep(0.0, 0.55, abs(VdotU))) * pow(VdotSM1, 3.0);
+            vec3 sunsetRimColor = vec3(1.0, 0.52, 0.24) * sunsetFactor * (0.35 * horizonRim + 0.22 * silverLining) * light * lightMult;
+
+            vec3 colorSample = (cloudAmbientColor + cloudLightColor * (0.07 + cloudShading)) * stormUnderside + sunsetRimColor * (0.4 + 0.6 * heightFrac);
             vec3 cloudSkyColor = GetSky(VdotU, VdotS, dither, true, false);
             float cloudFogFactor = clamp((distanceThreshold - lTracePosXZ) / distanceThreshold, 0.0, 0.75);
             float skyMult1 = 1.0 - 0.2 * (1.0 - skyFade) * max(sunVisibility2, nightFactor);

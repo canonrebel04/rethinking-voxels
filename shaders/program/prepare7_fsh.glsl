@@ -344,6 +344,28 @@ void main() {
 						float giPeak = max(giSample.r, max(giSample.g, giSample.b));
 						if (giPeak > 0.45) giSample *= (0.45 + 0.10 * log(giPeak / 0.45 + 1.0)) / giPeak;
 					}
+					#ifdef OVERWORLD
+					else {
+						// Sky-Escape GI Bounce: ray missed voxel geometry and escaped to the sky
+						float skyUp = smoothstep(-0.1, 0.7, giDir.y);
+						#ifdef REALTIME_SHADOWS
+							vec3 worldLightVec = normalize(mat3(gbufferModelViewInverse) * shadowLightPosition);
+							float sunHeight = worldLightVec.y;
+							float dayFactor = clamp((sunHeight + 0.08) * 5.0, 0.0, 1.0);
+							float sunsetFactor = clamp(1.0 - abs(sunHeight) * 4.0, 0.0, 1.0) * (1.0 - 0.7 * rainFactor);
+							float sunAlign = pow(max(dot(giDir, worldLightVec), 0.0), 4.0) * dayFactor;
+							vec3 skyTint = mix(vec3(0.06, 0.09, 0.16), vec3(0.32, 0.52, 0.85), dayFactor);
+							skyTint = mix(skyTint, vec3(0.85, 0.42, 0.22), sunsetFactor * 0.55);
+							skyTint += vec3(0.75, 0.65, 0.48) * sunAlign * 0.35 * (1.0 - 0.75 * rainFactor);
+							skyTint = mix(skyTint, vec3(0.22, 0.26, 0.32) * (0.25 + 0.75 * dayFactor), rainFactor * 0.75);
+						#else
+							vec3 skyTint = vec3(0.28, 0.45, 0.75) * (1.0 - 0.55 * rainFactor);
+						#endif
+						giSample = skyTint * (skyUp * misThroughput * 0.32);
+						float giPeak = max(giSample.r, max(giSample.g, giSample.b));
+						if (giPeak > 0.35) giSample *= (0.35 + 0.08 * log(giPeak / 0.35 + 1.0)) / giPeak;
+					}
+					#endif
 				}
 				lightCol += (giSample * 0.40 + smoothAmbientBounce * 0.60) * (float(GI_STRENGTH) * 0.14);
 			#endif

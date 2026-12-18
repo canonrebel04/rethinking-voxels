@@ -37,6 +37,18 @@ void DoRefraction(inout vec3 color, inout float z0, inout float z1, vec3 viewPos
     // Sample
     refractCoord = texCoord.xy + refractNoise;
     color = texture2D(colortex0, refractCoord).rgb;
+    #if WATER_QUALITY >= 2
+        float shallowWeight = clamp(approxDifCheck, 0.0, 1.0) * exp(-0.22 * max(approxDifCheck - 0.5, 0.0));
+        vec2 dispOffset = refractNoise * (0.14 * shallowWeight);
+        vec2 coordR = refractCoord + dispOffset;
+        vec2 coordB = refractCoord - dispOffset;
+        if (int(texture2D(colortex1, coordR).g * 255.1) == 241) {
+            color.r = texture2D(colortex0, coordR).r;
+        }
+        if (int(texture2D(colortex1, coordB).g * 255.1) == 241) {
+            color.b = texture2D(colortex0, coordB).b;
+        }
+    #endif
     z0 = texture2D(depthtex0, refractCoord).r;
     z1 = texture2D(depthtex1, refractCoord).r;
 }

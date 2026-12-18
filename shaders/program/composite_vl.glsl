@@ -29,6 +29,8 @@ uniform vec3 skyColor;
 
 uniform mat4 gbufferProjectionInverse;
 uniform mat4 gbufferModelViewInverse;
+uniform mat4 gbufferPreviousProjection;
+uniform mat4 gbufferPreviousModelView;
 uniform mat4 shadowModelView;
 uniform mat4 shadowProjection;
 
@@ -145,12 +147,18 @@ void main() {
 			volumetricLight.rgb *= GetAtmColorMult();
 		#endif
 
-		// Lightweight depth-validated temporal smoothing removes volumetric dither noise at zero extra ray cost
-		vec4 prevVL = texelFetch(colortex13, halfCoord, 0);
-		float camDelta = length(cameraPosition - previousCameraPosition);
-		float depthDiff = abs(prevVL.a - linZ1) / max(linZ1, 0.001);
-		if (camDelta < 0.05 && depthDiff < 0.06) {
-			volumetricLight.rgb = mix(volumetricLight.rgb, prevVL.rgb, 0.72);
+		// Depth-validated matrix temporal reprojection removes volumetric dither noise during motion
+		vec4 prevWorldPos = gbufferModelViewInverse * viewPos1 + vec4(cameraPosition - previousCameraPosition, 0.0);
+		vec4 prevClip = gbufferPreviousProjection * (gbufferPreviousModelView * prevWorldPos);
+		if (prevClip.w > 0.0001) {
+			vec2 prevUV = prevClip.xy / prevClip.w * 0.5 + 0.5;
+			if (all(greaterThan(prevUV, vec2(0.002))) && all(lessThan(prevUV, vec2(0.998)))) {
+				vec4 prevVL = texture2D(colortex13, prevUV);
+				float depthDiff = abs(prevVL.a - linZ1) / max(linZ1, 0.001);
+				if (depthDiff < 0.08) {
+					volumetricLight.rgb = mix(volumetricLight.rgb, prevVL.rgb, 0.76);
+				}
+			}
 		}
 	#endif
 

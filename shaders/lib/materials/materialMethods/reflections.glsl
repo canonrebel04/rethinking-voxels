@@ -7,8 +7,11 @@
 #ifdef IRRADIANCECACHE
     #include "/lib/vx/SSBOs.glsl"
 #endif
-#if defined DEFERRED1 && !defined PER_BLOCK_LIGHT
+#if (defined DEFERRED1 || defined GBUFFERS_WATER) && !defined PER_BLOCK_LIGHT
     #include "/lib/vx/raytrace.glsl"
+    #ifdef GBUFFERS_WATER
+        uniform sampler2D blockAtlas;
+    #endif
 #endif
 
 vec3 nvec3(vec4 pos) {
@@ -327,6 +330,88 @@ vec4 GetReflection(vec3 normalM, vec3 viewPos, vec3 nViewPos, vec3 playerPos, fl
                         vec3 indoorIrr = readIrradianceCache(vxRefPos + 0.25 * reflectWorldDir, reflectWorldDir);
                         skyReflection += indoorIrr * (1.0 - skyLightFactor * 0.65) * 0.65;
                     }
+                #endif
+            }
+        #elif defined GBUFFERS_WATER && !defined PER_BLOCK_LIGHT
+            // Fast 1-sample GGX-weighted RIS direct-light specular glint on water against local 8x8x8 cell light list
+            vec3 vxRefPos = playerPos + 8.0 * fract(0.125 * cameraPosition);
+            vec3 halfGrid = vec3(pointerGridSize) * (POINTER_VOLUME_RES * 0.5);
+            if (all(lessThan(abs(vxRefPos), halfGrid - 0.5))) {
+                vec3 V_w = normalize(mat3(gbufferModelViewInverse) * (-nViewPos));
+                vec3 N_w = normalize(mat3(gbufferModelViewInverse) * normalize(normalMR));
+                float alpha = clamp(pow2(1.0 - smoothness) * 0.5, 0.04, 0.16);
+                vec3 rndRef = fract(hash33(vec3(gl_FragCoord.xy, 0.0)) + r3Seq(frameCounter * 3 + 11));
+
+                ivec3 pgcRef = ivec3(vxRefPos / POINTER_VOLUME_RES + vec3(pointerGridSize) * 0.5) >> 2;
+                int cellLights = min(readVolumePointer(pgcRef, 4), 16);
+                int cellStrip = readVolumePointer(pgcRef, 5) + 1;
+
+                if (cellLights > 0) {
+                    float neeWsum = 0.0;
+                    float bestW = 0.0;
+                    vec3 bestPos = vec3(0.0);
+                    vec3 bestSize = vec3(0.1);
+                    vec3 bestCol = vec3(0.0);
+                    float bestDist2 = 1.0;
+                    float bestNdotH = 0.0;
+                    float bestVdotH = 0.0;
+                    float bestD = 0.0;
+
+                    for (int li = 0; li < cellLights; li++) {
+                        light_t lgt = lights[readLightPointer(cellStrip + li)];
+                        vec3 lDir = lgt.pos - vxRefPos;
+                        float lDist = length(lDir);
+                        float lMaxR = float(lgt.brightnessMat >> 16);
+                        if (lDist <= 0.05 || lDist >= lMaxR) continue;
+                        vec3 lNorm = lDir / lDist;
+                        float NdotL = dot(N_w, lNorm);
+                        if (NdotL <= 0.02) continue;
+
+                        vec3 H_l = normalize(V_w + lNorm);
+                        float NdotH = max(dot(N_w, H_l), 0.0);
+                        float VdotH = max(dot(V_w, H_l), 0.001);
+                        float D = ggxNDF(NdotH, alpha);
+                        float falloff = 1.0 - lDist / lMaxR;
+                        float atten = 0.0625 * lMaxR * falloff * falloff;
+                        vec3 lCol = vec3(
+                            float(lgt.packedColor & 255),
+                            float((lgt.packedColor >> 8) & 255),
+                            float((lgt.packedColor >> 16) & 255)
+                        ) * (atten / 255.0);
+
+                        float w = max(GetLuminance(lCol) * D * NdotL, 0.0);
+                        if (w <= 1e-5) continue;
+                        neeWsum += w;
+                        float u = fract(rndRef.z + float(li) * 0.61803398875);
+                        if (u * neeWsum < w) {
+                            bestW = w;
+                            bestPos = lgt.pos;
+                            bestSize = lgt.size;
+                            bestCol = lCol;
+                            bestDist2 = lDist * lDist;
+                            bestNdotH = NdotH;
+                            bestVdotH = VdotH;
+                            bestD = D;
+                        }
+                    }
+
+                    if (bestW > 1e-5 && neeWsum > 1e-5) {
+                        vec3 lVec = bestPos - vxRefPos;
+                        vec3 trans = raytraceShadow(vxRefPos + 0.08 * N_w, lVec, bestPos, bestSize, blockAtlas);
+                        if (max(trans.r, max(trans.g, trans.b)) > 0.01) {
+                            float pdfBrdf = bestD * bestNdotH / max(4.0 * bestVdotH, 1e-4);
+                            float lightArea = max(bestSize.x * bestSize.y + bestSize.y * bestSize.z + bestSize.x * bestSize.z, 0.06);
+                            float pdfLight = (bestW / neeWsum) * (bestDist2 / lightArea);
+                            float wMisNee = misBalanceHeuristic(pdfLight, pdfBrdf);
+                            vec3 specNee = bestCol * trans * min(bestD * 0.14 * wMisNee * (neeWsum / bestW), 2.0);
+                            skyReflection += specNee;
+                        }
+                    }
+                }
+                #ifdef IRRADIANCECACHE
+                    vec3 reflectWorldDir = normalize(mat3(gbufferModelViewInverse) * nViewPosR);
+                    vec3 indoorIrr = readIrradianceCache(vxRefPos + 0.25 * reflectWorldDir, reflectWorldDir);
+                    skyReflection += indoorIrr * (1.0 - skyLightFactor * 0.65) * 0.45;
                 #endif
             }
         #elif defined IRRADIANCECACHE

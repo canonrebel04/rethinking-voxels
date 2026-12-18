@@ -428,6 +428,9 @@ value.PIXEL_SHADOW.32=32x32 §e[*]
 value.PIXEL_SHADOW.64=64x64 §e[*]
 value.PIXEL_SHADOW.128=128x128 §e[*]
 
+option.SOFT_DISTANT_SHADOWS=Soft Distant Shadows
+option.SOFT_DISTANT_SHADOWS.comment=Softens distant sun shadows. Turning this OFF gives sharp/hard distant sun shadows.
+
 option.BLOOM_STRENGTH=Bloom Strength
 option.BLOOM_STRENGTH.comment=Determines the intensity of glow on bright things, and the bloom from rain/cave humidity. §c[-]§r Too much bloom will cause the image to get brighter than intended, especially in humid conditions.
 value.BLOOM_STRENGTH.0.027=15%
@@ -468,6 +471,9 @@ option.MOTION_BLURRING_STRENGTH.comment=Adjusts the intensity of motion blur.
 
 option.VIGNETTE_R=Vignette
 option.VIGNETTE_R.comment=Applies darkening around the edges of the screen.
+
+option.AUTO_EXPOSURE=Auto Exposure
+option.AUTO_EXPOSURE.comment=Smoothly adapts camera exposure based on average scene luminance.
 
 option.FANCY_GLASS=Improved Glass
 option.FANCY_GLASS.comment=Improves the regular glass by adding a translucent layer to it. §c[-]§r May cause problems on Iris because of a Sodium bug. §e[*]§r RP Support option must be set to Integrated PBR+.

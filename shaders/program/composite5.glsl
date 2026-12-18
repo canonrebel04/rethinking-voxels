@@ -25,6 +25,10 @@ uniform float frameTimeCounter;
 uniform sampler2D colortex0;
 uniform sampler2D noisetex;
 
+#ifdef AUTO_EXPOSURE
+	uniform sampler2D colortex4;
+#endif
+
 #ifdef BLOOM
 	uniform sampler2D colortex3;
 #endif
@@ -222,6 +226,12 @@ void main() {
 			pow(color.g, GR_GC) * vec3(GR_GR, GR_GG, GR_GB) +
 			pow(color.b, GR_BC) * vec3(GR_BR, GR_BG, GR_BB);
 		color *= 0.01;
+	#endif
+
+	#ifdef AUTO_EXPOSURE
+		float normExp = texelFetch(colortex4, ivec2(0, 0), 0).a;
+		float autoExposure = (normExp <= 0.001 || normExp >= 0.999) ? 1.0 : clamp(mix(0.78, 1.35, normExp), 0.78, 1.35);
+		color *= autoExposure;
 	#endif
 
 	DoBSLTonemap(color);

@@ -23,6 +23,7 @@ uniform int isEyeInWater;
 
 uniform float viewWidth, viewHeight;
 uniform float far, near;
+uniform float frameTimeCounter;
 uniform float blindness;
 uniform float darknessFactor;
 uniform float darknessLightFactor;
@@ -34,6 +35,7 @@ uniform vec3 cameraPosition;
 uniform mat4 gbufferModelViewInverse;
 
 uniform sampler2D depthtex0;
+uniform sampler2D noisetex;
 
 //Common Variables//
 float NdotU = dot(normal, upVec);
@@ -86,6 +88,11 @@ void main() {
 		directionShade = 0.85 + 0.15 * NdotUmax0 - 0.05 * abs(NdotN);
 	#endif
 
+	// Subtle normal/height ridge contrast on distant terrain
+	float slopeContrast = mix(0.88, 1.06, NdotUmax0);
+	float ridgeHeight = clamp((worldBlock.y - 64.0) * 0.002, -0.05, 0.08);
+	directionShade *= slopeContrast + ridgeHeight * (1.0 - 0.5 * NdotUmax0);
+
 	vec2 lm = clamp((lmCoord - 0.03125) / 0.9375, 0.0, 1.0);
 	float lightmapYM = lm.y;
 	float lightmapY2 = lightmapYM * lightmapYM;
@@ -105,7 +112,14 @@ void main() {
 		float skyLightShadowMult = smoothstep(0.15, 0.88, lightmapYM);
 		float ambScale = float(AMBIENT_MULT) * 0.01;
 		#ifdef OVERWORLD
-			vec3 shadowLighting = lightColor * shadowTime * (0.95 + 0.15 * noonFactor) * NdotLM;
+			vec3 worldPos = playerPos + cameraPosition;
+			vec3 worldLightVec = mat3(gbufferModelViewInverse) * lightVec;
+			vec2 cloudPos = worldPos.xz + worldLightVec.xz / max(worldLightVec.y, 0.25) * max(CLOUD_ALT1 - worldPos.y, 0.0);
+			vec2 cloudUV = cloudPos * 0.00045 + vec2(frameTimeCounter * 0.0035, frameTimeCounter * 0.0012);
+			float c1 = texture2D(noisetex, cloudUV).r;
+			float c2 = texture2D(noisetex, cloudUV * 2.3 - vec2(frameTimeCounter * 0.0015, 0.0)).r;
+			float dhCloudShadow = mix(1.0, 0.58, smoothstep(0.46, 0.72, c1 * 0.65 + c2 * 0.35) * sunVisibility * invRainFactor);
+			vec3 shadowLighting = lightColor * shadowTime * (0.95 + 0.15 * noonFactor) * NdotLM * dhCloudShadow;
 			float ambientMult = (0.45 + 0.55 * lightmapY2) * ambScale;
 		#else
 			vec3 shadowLighting = lightColor * NdotLM;

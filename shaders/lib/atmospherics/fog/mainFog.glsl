@@ -118,6 +118,20 @@
 
         fog *= altitudeFactor * 0.9 + 0.1;
 
+        #ifdef OVERWORLD
+            // Gentle low-altitude valley mist at dawn/sunset and during rain, keeping DH peaks clean
+            float dawnSunset = invNoonFactor * (1.0 - nightFactor);
+            float valleyMistFactor = clamp(dawnSunset * 0.65 + rainFactor * 0.75, 0.0, 1.0);
+            float valleyDist = 1.0 - exp(-atmViewPos * 0.0045);
+            float valleyMist = valleyDist * altitudeFactorP * valleyMistFactor * 0.22;
+            #ifdef CAVE_FOG
+                valleyMist *= (0.2 + 0.8 * sqrt2(eyeBrightnessM)) * (1.0 - GetCaveFactor());
+            #else
+                valleyMist *= eyeBrightnessM;
+            #endif
+            fog += valleyMist;
+        #endif
+
         if (fog > 0.0) {
             #ifdef DISTANT_HORIZONS
                 fog = clamp(fog, 0.0, 0.30);

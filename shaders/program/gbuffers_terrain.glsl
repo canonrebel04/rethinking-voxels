@@ -316,6 +316,14 @@ void main() {
 		}
 	#endif
 
+	#ifdef OVERWORLD
+		if (rainFactor > 0.01 && lmCoordM.y > 0.88 && NdotU > 0.5) {
+			float wet = rainFactor * smoothstep(0.88, 0.96, lmCoordM.y) * smoothstep(0.5, 0.85, NdotU);
+			color.rgb *= mix(1.0, 0.82, wet * (1.0 - min(emission, 1.0)));
+			smoothnessD = max(smoothnessD, wet * 0.45);
+		}
+	#endif
+
 	#if SHOW_LIGHT_LEVEL > 0
 		#include "/lib/misc/showLightLevels.glsl"
 	#endif

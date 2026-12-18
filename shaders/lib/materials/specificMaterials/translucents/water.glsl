@@ -87,6 +87,27 @@
             #endif
 
             normalMap.xy *= 0.03 * lmCoordM.y + 0.01;
+
+            if (rainFactor > 0.01 && lmCoordM.y > 0.85 && NdotU > 0.5) {
+                float rpFade = clamp(1.0 - lViewPos / 48.0, 0.0, 1.0);
+                if (rpFade > 0.001) {
+                    vec2 rippleGrad = vec2(0.0);
+                    vec2 rpBase = worldPos.xz * 1.4;
+                    for (int rk = 0; rk < 2; rk++) {
+                        vec2 rpUv = rpBase * (rk == 0 ? 1.0 : 1.73) + vec2(float(rk) * 3.7, float(rk) * 1.9);
+                        vec2 rpCell = floor(rpUv);
+                        vec2 rpF = fract(rpUv);
+                        vec3 rpH = hash33(vec3(rpCell, float(rk) * 17.3));
+                        float rpT = fract(frameTimeCounter * (1.25 + 0.35 * rpH.z) + rpH.z);
+                        vec2 rpD = rpF - (0.26 + 0.48 * rpH.xy);
+                        float rpDist = length(rpD);
+                        float rpRad = rpT * 0.22;
+                        float rpRing = sin((rpDist - rpRad) * 58.0) * exp(-abs(rpDist - rpRad) * 28.0) * (1.0 - rpT) * smoothstep(0.0, 0.08, rpT);
+                        rippleGrad += (rpDist > 1e-4 ? rpD / rpDist : vec2(0.0)) * rpRing;
+                    }
+                    normalMap.xy += rippleGrad * (0.016 * rainFactor * smoothstep(0.85, 0.96, lmCoordM.y) * rpFade);
+                }
+            }
         #else
             float pNormalMult = 0.02 * rainFactor * isRainy * pow2(lmCoordM.y);
 

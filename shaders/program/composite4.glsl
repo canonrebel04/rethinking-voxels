@@ -47,10 +47,32 @@ vec3 BloomTile(float lod, vec2 offset, vec2 rescale) {
 		vec3 o2 = texture2D(colortex0, coord + vec2(-d2.x,  d2.y)).rgb;
 		vec3 o3 = texture2D(colortex0, coord + vec2( d2.x,  d2.y)).rgb;
 
-		bloom = c * 0.125
-		      + (i0 + i1 + i2 + i3) * 0.125
-		      + (e0 + e1 + e2 + e3) * 0.0625
-		      + (o0 + o1 + o2 + o3) * 0.03125;
+		if (lod < 2.5) {
+			float wc  = 0.125   / (1.0 + GetLuminance(c));
+			float wi0 = 0.125   / (1.0 + GetLuminance(i0));
+			float wi1 = 0.125   / (1.0 + GetLuminance(i1));
+			float wi2 = 0.125   / (1.0 + GetLuminance(i2));
+			float wi3 = 0.125   / (1.0 + GetLuminance(i3));
+			float we0 = 0.0625  / (1.0 + GetLuminance(e0));
+			float we1 = 0.0625  / (1.0 + GetLuminance(e1));
+			float we2 = 0.0625  / (1.0 + GetLuminance(e2));
+			float we3 = 0.0625  / (1.0 + GetLuminance(e3));
+			float wo0 = 0.03125 / (1.0 + GetLuminance(o0));
+			float wo1 = 0.03125 / (1.0 + GetLuminance(o1));
+			float wo2 = 0.03125 / (1.0 + GetLuminance(o2));
+			float wo3 = 0.03125 / (1.0 + GetLuminance(o3));
+
+			float wSum = wc + wi0 + wi1 + wi2 + wi3 + we0 + we1 + we2 + we3 + wo0 + wo1 + wo2 + wo3;
+			bloom = (c * wc
+			       + i0 * wi0 + i1 * wi1 + i2 * wi2 + i3 * wi3
+			       + e0 * we0 + e1 * we1 + e2 * we2 + e3 * we3
+			       + o0 * wo0 + o1 * wo1 + o2 * wo2 + o3 * wo3) / max(wSum, 1e-6);
+		} else {
+			bloom = c * 0.125
+			      + (i0 + i1 + i2 + i3) * 0.125
+			      + (e0 + e1 + e2 + e3) * 0.0625
+			      + (o0 + o1 + o2 + o3) * 0.03125;
+		}
 	}
 
 	return pow(bloom / 128.0, vec3(0.25));

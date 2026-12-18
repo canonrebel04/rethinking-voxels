@@ -130,7 +130,11 @@ void main() {
 					vec2 prevUV = prevClip.xy / prevClip.w * 0.5 + 0.5;
 					if (all(greaterThan(prevUV, vec2(0.002))) && all(lessThan(prevUV, vec2(0.998)))) {
 						vec4 prevClouds = texture2D(colortex14, prevUV);
-						clouds = mix(clouds, prevClouds, 0.82);
+						float alphaDiff = abs(prevClouds.a - clouds.a);
+						if (alphaDiff <= 0.35) {
+							float histWeight = 0.82 * (1.0 - smoothstep(0.15, 0.35, alphaDiff));
+							clouds = mix(clouds, prevClouds, histWeight);
+						}
 					}
 				}
 			#endif

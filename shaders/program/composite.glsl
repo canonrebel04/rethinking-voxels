@@ -39,12 +39,18 @@ uniform sampler2D depthtex1;
 	uniform sampler2D noisetex;
 #endif
 
-#if defined OVERWORLD && LIGHTSHAFT_BEHAVIOUR == 1 && defined REALTIME_SHADOWS
+#if defined AUTO_EXPOSURE || (defined OVERWORLD && LIGHTSHAFT_BEHAVIOUR == 1 && defined REALTIME_SHADOWS)
 	uniform float frameTimeSmooth;
+#endif
+
+#if defined OVERWORLD && LIGHTSHAFT_BEHAVIOUR == 1 && defined REALTIME_SHADOWS
 	uniform mat4 shadowModelViewInverse;
 	uniform mat4 shadowProjectionInverse;
 	uniform sampler2D shadowtex0;
 #endif
+
+//Pipeline Constants//
+const bool colortex0MipmapEnabled = true;
 
 vec2 view = vec2(viewWidth, viewHeight);
 ivec2 iView = ivec2(viewWidth + 0.5, viewHeight + 0.5);
@@ -171,6 +177,28 @@ void main() {
 		} else vlFactorM = 0.0;
 	#endif
 
+	#ifdef AUTO_EXPOSURE
+		if (texelCoord == ivec2(0, 0)) {
+			vec3 s0 = pow(max(textureLod(colortex0, vec2(0.25, 0.25), 7.0).rgb, vec3(0.0)), vec3(2.2));
+			vec3 s1 = pow(max(textureLod(colortex0, vec2(0.75, 0.25), 7.0).rgb, vec3(0.0)), vec3(2.2));
+			vec3 s2 = pow(max(textureLod(colortex0, vec2(0.25, 0.75), 7.0).rgb, vec3(0.0)), vec3(2.2));
+			vec3 s3 = pow(max(textureLod(colortex0, vec2(0.75, 0.75), 7.0).rgb, vec3(0.0)), vec3(2.2));
+
+			float l0 = log(max(GetLuminance(s0), 0.001));
+			float l1 = log(max(GetLuminance(s1), 0.001));
+			float l2 = log(max(GetLuminance(s2), 0.001));
+			float l3 = log(max(GetLuminance(s3), 0.001));
+			float avgLum = exp(0.25 * (l0 + l1 + l2 + l3));
+
+			float targetExp = clamp(0.18 / max(avgLum, 0.001), 0.78, 1.35);
+			float prevNorm = texelFetch(colortex4, ivec2(0, 0), 0).a;
+			float prevExp = (prevNorm <= 0.001 || prevNorm >= 0.999) ? targetExp : mix(0.78, 1.35, prevNorm);
+			float adaptRate = 1.0 - exp(-clamp(frameTimeSmooth, 0.001, 0.1) * 1.5);
+			float adaptedExp = clamp(mix(prevExp, targetExp, adaptRate), 0.78, 1.35);
+			vlFactorM = clamp((adaptedExp - 0.78) / (1.35 - 0.78), 0.004, 0.996);
+		}
+	#endif
+
 	if (isEyeInWater == 1) {
 		if (z0 == 1.0) color.rgb = waterFogColor;
 
@@ -200,7 +228,7 @@ void main() {
 	/* DRAWBUFFERS:0 */
 	gl_FragData[0] = vec4(color, 1.0);
 
-	#if LIGHTSHAFT_QUALITY > 0 && defined OVERWORLD && defined REALTIME_SHADOWS || defined END
+	#if defined AUTO_EXPOSURE || (LIGHTSHAFT_QUALITY > 0 && defined OVERWORLD && defined REALTIME_SHADOWS) || defined END
 		/* DRAWBUFFERS:04 */
 		gl_FragData[1] = vec4(tex4val, vlFactorM);
 	#endif

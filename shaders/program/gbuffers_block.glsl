@@ -183,6 +183,12 @@ void main() {
 	// compensate for T_EXPOSURE so AgX/BSL tonemapping reproduces crisp, true-color screens without bloom blowup.
 	if (blockEntityId >= 1300 && blockEntityId <= 1571) { // Hostdesk monitor
 		color.rgb = pow(max(color.rgb, vec3(0.0)), vec3(2.2)) * (0.68 / max(T_EXPOSURE, 0.5));
+		vec3 nViewPos = viewPos / max(lViewPos, 0.0001);
+		float fresnel = clamp(1.0 + dot(normalM, nViewPos), 0.0, 1.0);
+		float glassFresnel = pow(fresnel, 3.0) * 0.14 + 0.015;
+		float darkScreenMask = 1.0 - clamp(GetLuminance(color.rgb) * 3.0, 0.0, 1.0);
+		vec3 glassSheen = mix(vec3(0.18, 0.22, 0.28), max(skyColor, vec3(0.12)), 0.45);
+		color.rgb += glassSheen * glassFresnel * darkScreenMask;
 		materialMask = OSIEBCA * 254.0; // No SSAO, No TAA
 	} else {
 		DoLighting(color, shadowMult, playerPos, viewPos, lViewPos, normalM, lmCoordM,

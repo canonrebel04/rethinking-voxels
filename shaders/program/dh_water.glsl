@@ -102,6 +102,17 @@ void main() {
 		isDhWater = (mat == DH_BLOCK_WATER);
 	#endif
 
+	float dhCloudShadow = 1.0;
+	#ifdef OVERWORLD
+		vec3 dhWorldPos = playerPos + cameraPosition;
+		vec3 worldLightVec = mat3(gbufferModelViewInverse) * lightVec;
+		vec2 cloudPos = dhWorldPos.xz + worldLightVec.xz / max(worldLightVec.y, 0.25) * max(CLOUD_ALT1 - dhWorldPos.y, 0.0);
+		vec2 cloudUV = cloudPos * 0.00045 + vec2(frameTimeCounter * 0.0035, frameTimeCounter * 0.0012);
+		float c1 = texture2D(noisetex, cloudUV).r;
+		float c2 = texture2D(noisetex, cloudUV * 2.3 - vec2(frameTimeCounter * 0.0015, 0.0)).r;
+		dhCloudShadow = mix(1.0, 0.58, smoothstep(0.46, 0.72, c1 * 0.65 + c2 * 0.35) * sunVisibility * invRainFactor);
+	#endif
+
 	if (isDhWater) {
 		// Smooth hardware-filtered noise wave normals (zero Moire striping at long DH distances)
 		vec3 worldPos = playerPos + cameraPosition;
@@ -139,7 +150,7 @@ void main() {
 
 		float ambScale = float(AMBIENT_MULT) * 0.01;
 		#ifdef OVERWORLD
-			vec3 waterLit = deepTint * (lightColor * shadowTime + ambientColor * ambScale);
+			vec3 waterLit = deepTint * (lightColor * shadowTime * dhCloudShadow + ambientColor * ambScale);
 		#else
 			vec3 waterLit = deepTint * (lightColor + ambientColor * ambScale);
 		#endif
@@ -160,7 +171,7 @@ void main() {
 				skyRef *= GetAtmColorMult();
 			#endif
 			float spec = pow(max(dot(reflectDir, lightVec), 0.0), 72.0);
-			skyRef += spec * lightColor * shadowTime * invRainFactor * 3.0;
+			skyRef += spec * lightColor * shadowTime * dhCloudShadow * invRainFactor * 3.0;
 		#elif defined NETHER
 			vec3 skyRef = netherSkyColor;
 		#else
@@ -172,7 +183,7 @@ void main() {
 	} else {
 		// Distant translucent blocks (ice, stained glass)
 		float NdotLM = max0(dot(normalM, lightVec) + 0.4) * 0.714;
-		color.rgb *= (lightColor * shadowTime * NdotLM + ambientColor * (float(AMBIENT_MULT) * 0.01));
+		color.rgb *= (lightColor * shadowTime * dhCloudShadow * NdotLM + ambientColor * (float(AMBIENT_MULT) * 0.01));
 	}
 
 	float skyFade = 0.0;
