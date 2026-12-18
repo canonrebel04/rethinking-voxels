@@ -982,8 +982,6 @@ option.ATM_END_G=Atmosphere Green Multiplier
 option.ATM_END_B=Atmosphere Blue Multiplier
 option.ATM_END_I=Atmosphere Intensity Multiplier
 
-profile.CINEMATIC=Cinematic
-
 option.TONEMAP_OPERATOR=Tonemapper
 value.TONEMAP_OPERATOR.0=BSL Classic
 value.TONEMAP_OPERATOR.1=AgX Filmic
